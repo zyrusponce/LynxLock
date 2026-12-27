@@ -1,0 +1,227 @@
+package com.lynxlock.app.ui.navigation
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.lynxlock.app.ui.screens.ActiveStudyScreen
+import com.lynxlock.app.ui.screens.AssessmentScreen
+import com.lynxlock.app.ui.screens.DisclosureScreen
+import com.lynxlock.app.ui.screens.HomeScreen
+import com.lynxlock.app.ui.screens.ImportReviewerScreen
+import com.lynxlock.app.ui.screens.InterceptOverlayScreen
+import com.lynxlock.app.ui.screens.MiniRelockScreen
+import com.lynxlock.app.ui.screens.SessionCompleteScreen
+import com.lynxlock.app.ui.screens.SessionSetupScreen
+import com.lynxlock.app.ui.screens.SettingsShareScreen
+import com.lynxlock.app.ui.state.MainUiState
+import com.lynxlock.app.ui.state.MainViewModel
+
+object LynxRoutes {
+    const val DISCLOSURE = "disclosure"
+    const val HOME = "home"
+    const val IMPORT = "import"
+    const val SETTINGS = "settings"
+    const val SETUP = "setup/{reviewerId}/{chunkIndex}"
+    const val STUDY = "study"
+    const val ASSESSMENT = "assessment"
+    const val RELOCK = "relock"
+    const val INTERCEPT = "intercept"
+    const val COMPLETE = "complete"
+
+    fun setup(reviewerId: String, chunkIndex: Int): String = "setup/$reviewerId/$chunkIndex"
+}
+
+private const val ARG_REVIEWER_ID = "reviewerId"
+private const val ARG_CHUNK_INDEX = "chunkIndex"
+
+@Composable
+fun LynxLockNavGraph(
+    viewModel: MainViewModel,
+    state: MainUiState,
+    notify: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val context = LocalContext.current
+
+    NavHost(
+        navController = navController,
+        startDestination = LynxRoutes.DISCLOSURE,
+        modifier = modifier,
+    ) {
+        composable(LynxRoutes.DISCLOSURE) {
+            DisclosureScreen(
+                onAgree = {
+                    viewModel.acceptDisclosure(true)
+                    navController.navigate(LynxRoutes.HOME) {
+                        popUpTo(LynxRoutes.DISCLOSURE) { inclusive = true }
+                    }
+                },
+                onNotNow = {
+                    viewModel.acceptDisclosure(false)
+                    navController.navigate(LynxRoutes.HOME) {
+                        popUpTo(LynxRoutes.DISCLOSURE) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(LynxRoutes.HOME) {
+            HomeScreen(
+                state = state,
+                onSettings = { navController.navigate(LynxRoutes.SETTINGS) },
+                onNewLockIn = { navController.navigate(LynxRoutes.IMPORT) },
+                onChunkClick = { reviewerId, chunkIndex ->
+                    navController.navigate(LynxRoutes.setup(reviewerId, chunkIndex))
+                },
+            )
+        }
+
+        composable(LynxRoutes.IMPORT) {
+            ImportReviewerScreen(
+                onBack = { navController.popBackStack() },
+                onSaveReviewer = { title, rawText, chunkSize ->
+                    viewModel.saveReviewer(title, rawText, chunkSize)
+                },
+                onOpenSetup = { reviewerId ->
+                    navController.navigate(LynxRoutes.setup(reviewerId, 0)) {
+                        popUpTo(LynxRoutes.IMPORT) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = LynxRoutes.SETUP,
+            arguments = listOf(
+                navArgument(ARG_REVIEWER_ID) { type = NavType.StringType },
+                navArgument(ARG_CHUNK_INDEX) { type = NavType.IntType },
+            ),
+        ) { entry ->
+            val reviewerId = entry.arguments?.getString(ARG_REVIEWER_ID).orEmpty()
+            val chunkIndex = entry.arguments?.getInt(ARG_CHUNK_INDEX) ?: 0
+            LaunchedEffect(reviewerId, chunkIndex) {
+                viewModel.prepareSetup(reviewerId, chunkIndex)
+            }
+            SessionSetupScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onSelectMode = viewModel::selectStrictness,
+                onSelectTimeout = viewModel::selectTimeoutMinutes,
+                onToggleApp = viewModel::toggleDraftBlockedApp,
+                onStart = viewModel::startSession,
+                onStarted = { navController.navigate(LynxRoutes.STUDY) },
+                notify = notify,
+            )
+        }
+
+        composable(LynxRoutes.STUDY) {
+            ActiveStudyScreen(
+                state = state,
+                onExit = {
+                    viewModel.endSession()
+                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                },
+                onStartAssessment = {
+                    viewModel.startAssessment()
+                    navController.navigate(LynxRoutes.ASSESSMENT)
+                },
+                notify = notify,
+            )
+        }
+
+        composable(LynxRoutes.ASSESSMENT) {
+            AssessmentScreen(
+                state = state,
+                onSubmit = viewModel::submitAnswer,
+                onPeekRestart = viewModel::peekAndRestart,
+                onPassed = {
+                    navController.navigate(LynxRoutes.COMPLETE) {
+                        popUpTo(LynxRoutes.HOME) { inclusive = false }
+                    }
+                },
+                onNeedsRelock = {
+                    navController.navigate(LynxRoutes.RELOCK) {
+                        popUpTo(LynxRoutes.ASSESSMENT) { inclusive = true }
+                    }
+                },
+                onExitToHome = {
+                    viewModel.endSession()
+                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                },
+                notify = notify,
+            )
+        }
+
+        composable(LynxRoutes.RELOCK) {
+            MiniRelockScreen(
+                state = state,
+                onRetestReady = {
+                    viewModel.startRetest()
+                    navController.navigate(LynxRoutes.ASSESSMENT) {
+                        popUpTo(LynxRoutes.RELOCK) { inclusive = true }
+                    }
+                },
+                onExitToHome = {
+                    viewModel.endSession()
+                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                },
+                notify = notify,
+            )
+        }
+
+        composable(LynxRoutes.COMPLETE) {
+            SessionCompleteScreen(
+                state = state,
+                onNextChunk = {
+                    val outcome = state.session?.outcome
+                    if (viewModel.prepareNextChunk() && outcome != null) {
+                        navController.navigate(LynxRoutes.setup(outcome.reviewerId, outcome.chunkIndex + 1)) {
+                            popUpTo(LynxRoutes.HOME) { inclusive = false }
+                        }
+                    }
+                },
+                onBackToHome = {
+                    viewModel.endSession()
+                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                },
+            )
+        }
+
+        composable(LynxRoutes.INTERCEPT) {
+            InterceptOverlayScreen(
+                state = state,
+                onReturn = { navController.popBackStack() },
+                onUseEmergencyPass = viewModel::useEmergencyPass,
+                notify = notify,
+            )
+        }
+
+        composable(LynxRoutes.SETTINGS) {
+            SettingsShareScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onToggleDefaultApp = viewModel::toggleDefaultBlockedApp,
+                onOpenAccessibilitySettings = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }.onFailure {
+                        notify("Could not open Android accessibility settings.")
+                    }
+                },
+                onPreviewIntercept = viewModel::prepareInterceptPreview,
+                onOpenIntercept = { navController.navigate(LynxRoutes.INTERCEPT) },
+                onImportReviewers = viewModel::importReviewers,
+                notify = notify,
+            )
+        }
+    }
+}

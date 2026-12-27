@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors of the Kotlin brand tokens in ui/theme/Color.kt, used only by XML theme and launcher icon. -->
+    <color name="obsidian_black">#0A0A0D</color>
+    <color name="graphite_slate">#16161C</color>
+    <color name="focus_amber">#FFB020</color>
+</resources>

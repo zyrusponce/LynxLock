@@ -1,0 +1,231 @@
+package com.lynxlock.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.lynxlock.app.data.MockLynxLockData
+import com.lynxlock.app.ui.components.LynxChoiceChip
+import com.lynxlock.app.ui.components.LynxIconButton
+import com.lynxlock.app.ui.components.LynxMark
+import com.lynxlock.app.ui.components.LynxPrimaryButton
+import com.lynxlock.app.ui.model.LynxEyesState
+import com.lynxlock.app.ui.model.Reviewer
+import com.lynxlock.app.ui.state.MainUiState
+import com.lynxlock.app.ui.theme.BorderSubtle
+import com.lynxlock.app.ui.theme.CardShape
+import com.lynxlock.app.ui.theme.ControlShape
+import com.lynxlock.app.ui.theme.GraphiteSlate
+import com.lynxlock.app.ui.theme.LynxText
+import com.lynxlock.app.ui.theme.ObsidianBlack
+import com.lynxlock.app.ui.theme.TextSecondary
+import com.lynxlock.app.ui.theme.WarmIvory
+import java.util.Locale
+
+@Composable
+fun HomeScreen(
+    state: MainUiState,
+    onSettings: () -> Unit,
+    onNewLockIn: () -> Unit,
+    onChunkClick: (reviewerId: String, chunkIndex: Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LynxMark(
+                modifier = Modifier.size(36.dp),
+                state = LynxEyesState.NORMAL,
+                eyesContentDescription = "LynxLock mark, normal eyes",
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "LynxLock",
+                style = LynxText.wordmark,
+                modifier = Modifier.weight(1f),
+            )
+            LynxIconButton(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings and share",
+                onClick = onSettings,
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "stats") {
+                StatStrip(state)
+            }
+            item(key = "reviewers-header") {
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(text = "Your reviewers", style = LynxText.title)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Pick a chunk to lock in. Each chunk is one closed-book session.",
+                            style = LynxText.meta,
+                        )
+                    }
+                }
+            }
+            if (state.reviewers.isEmpty()) {
+                item(key = "empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CardShape)
+                            .background(GraphiteSlate)
+                            .border(1.dp, BorderSubtle, CardShape)
+                            .padding(20.dp),
+                    ) {
+                        Text(text = "No reviewers yet", style = LynxText.title)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Tap New Lock-In, paste your notes, and LynxLock will split them into chunks without changing a word.",
+                            style = LynxText.body,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
+            items(state.reviewers, key = { it.id }) { reviewer ->
+                ReviewerCard(reviewer = reviewer, onChunkClick = onChunkClick)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 12.dp),
+        ) {
+            LynxPrimaryButton(
+                text = "New Lock-In",
+                onClick = onNewLockIn,
+                modifier = Modifier.fillMaxWidth(),
+                leadingIcon = Icons.Rounded.Add,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatStrip(state: MainUiState) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        StatTile(
+            label = "Decks",
+            value = state.reviewers.size.toString(),
+            modifier = Modifier.weight(1f),
+        )
+        StatTile(
+            label = "Mastered",
+            value = "${state.masteredChunks}/${state.totalChunks}",
+            modifier = Modifier.weight(1f),
+        )
+        StatTile(
+            label = "Passes",
+            value = "${state.emergencyPassesLeft}/${MockLynxLockData.MAX_EMERGENCY_PASSES}",
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(ControlShape)
+            .background(GraphiteSlate)
+            .border(1.dp, BorderSubtle, ControlShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(text = label.uppercase(Locale.US), style = LynxText.overline)
+        Spacer(Modifier.height(4.dp))
+        Text(text = value, style = LynxText.statValue)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReviewerCard(
+    reviewer: Reviewer,
+    onChunkClick: (reviewerId: String, chunkIndex: Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(GraphiteSlate)
+            .border(1.dp, BorderSubtle, CardShape)
+            .padding(16.dp),
+    ) {
+        Text(text = reviewer.title, style = LynxText.title)
+        Spacer(Modifier.height(4.dp))
+        val chunkLabel = if (reviewer.chunks.size == 1) "1 chunk" else "${reviewer.chunks.size} chunks"
+        Text(
+            text = "${reviewer.itemCount} terms · $chunkLabel · ${reviewer.masteredChunkCount} mastered",
+            style = LynxText.meta,
+        )
+        Spacer(Modifier.height(14.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            reviewer.chunks.forEach { chunk ->
+                LynxChoiceChip(
+                    label = "${chunk.label} · ${chunk.items.size} terms",
+                    selected = chunk.mastered,
+                    onClick = { onChunkClick(reviewer.id, chunk.index) },
+                    leadingIcon = if (chunk.mastered) Icons.Rounded.Check else null,
+                )
+            }
+        }
+    }
+}
