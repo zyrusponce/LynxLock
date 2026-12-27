@@ -22,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -38,7 +40,7 @@ import com.lynxlock.app.ui.theme.SignalCrimson
 import kotlin.math.min
 
 // Shared eye-pair layout in abstract units: two 1x1 eye boxes plus a gap and a small safe margin.
-private const val EYE_GAP = 0.30f
+private const val EYE_GAP = 0.70f
 private const val PAD_X = 0.06f
 private const val PAD_Y = 0.08f
 private const val CONTENT_W = 2f + EYE_GAP + PAD_X * 2f
@@ -94,31 +96,19 @@ private val TimeoutShape = EyeShape(
 )
 
 private val DeepFocusShape = EyeShape(
-    points = listOf(
-        Offset(0.00f, 0.30f),
-        Offset(0.26f, 0.10f), Offset(0.50f, 0.02f), Offset(0.74f, 0.02f),
-        Offset(0.83f, 0.18f), Offset(0.92f, 0.42f), Offset(1.00f, 0.82f),
-        Offset(0.72f, 0.92f), Offset(0.34f, 0.86f), Offset(0.02f, 0.56f),
-        Offset(0.00f, 0.48f), Offset(0.00f, 0.38f), Offset(0.00f, 0.30f),
-    ),
-    pupilCenter = Offset(0.53f, 0.44f),
-    pupilHalfWidth = 0.055f,
-    pupilHalfHeight = 0.240f,
-    tilt = 12f,
+    points = listOf(Offset(0.00f, 0.14f), Offset(0.20f, 0.14f), Offset(0.38f, 0.18f), Offset(0.52f, 0.23f), Offset(0.70f, 0.30f), Offset(0.82f, 0.42f), Offset(0.91f, 0.58f), Offset(1.00f, 0.86f), Offset(0.82f, 0.66f), Offset(0.50f, 0.96f), Offset(0.22f, 0.78f), Offset(0.04f, 0.50f), Offset(0.00f, 0.14f)),
+    pupilCenter = Offset(0.50f, 0.34f),
+    pupilHalfWidth = 0.080f,
+    pupilHalfHeight = 0.380f,
+    tilt = 0f,
 )
 
 private val InterceptShape = EyeShape(
-    points = listOf(
-        Offset(0.00f, 0.26f),
-        Offset(0.26f, 0.12f), Offset(0.52f, 0.08f), Offset(0.76f, 0.08f),
-        Offset(0.86f, 0.22f), Offset(0.95f, 0.48f), Offset(1.00f, 0.86f),
-        Offset(0.78f, 0.80f), Offset(0.36f, 0.64f), Offset(0.02f, 0.46f),
-        Offset(0.00f, 0.40f), Offset(0.00f, 0.32f), Offset(0.00f, 0.26f),
-    ),
-    pupilCenter = Offset(0.55f, 0.42f),
-    pupilHalfWidth = 0.045f,
-    pupilHalfHeight = 0.210f,
-    tilt = 14f,
+    points = listOf(Offset(0.00f, 0.10f), Offset(0.18f, 0.16f), Offset(0.36f, 0.24f), Offset(0.52f, 0.32f), Offset(0.70f, 0.40f), Offset(0.84f, 0.50f), Offset(0.92f, 0.62f), Offset(1.00f, 0.86f), Offset(0.82f, 0.68f), Offset(0.48f, 0.96f), Offset(0.22f, 0.78f), Offset(0.05f, 0.48f), Offset(0.00f, 0.10f)),
+    pupilCenter = Offset(0.50f, 0.34f),
+    pupilHalfWidth = 0.080f,
+    pupilHalfHeight = 0.380f,
+    tilt = 0f,
 )
 
 // Upward curved arc: a constant-thickness band with flat vertical ends that round caps soften.
@@ -330,26 +320,9 @@ fun LynxEyes(
     }
 }
 
-private fun buildLynxHeadPath(): Path = Path().apply {
-    moveTo(50f, 27f)
-    cubicTo(44f, 27f, 38f, 25f, 33f, 22f)
-    cubicTo(30f, 15f, 27f, 9f, 24f, 5f)
-    cubicTo(22f, 13f, 19f, 18f, 16f, 23f)
-    cubicTo(10f, 36f, 8f, 50f, 9f, 62f)
-    cubicTo(9f, 66f, 10f, 68f, 12f, 69f)
-    cubicTo(22f, 77f, 34f, 87f, 42f, 91f)
-    cubicTo(45f, 93f, 48f, 94f, 50f, 94f)
-    cubicTo(52f, 94f, 55f, 93f, 58f, 91f)
-    cubicTo(66f, 87f, 78f, 77f, 88f, 69f)
-    cubicTo(90f, 68f, 91f, 66f, 91f, 62f)
-    cubicTo(92f, 50f, 90f, 36f, 84f, 23f)
-    cubicTo(81f, 18f, 78f, 13f, 76f, 5f)
-    cubicTo(73f, 9f, 70f, 15f, 67f, 22f)
-    cubicTo(62f, 25f, 56f, 27f, 50f, 27f)
-    close()
-}
+private const val HEAD_PATH =
+    "M9.6,0.0 C10.6,3.1 13.5,8.8 18.0,13.1 C23.8,17.2 30.5,23.4 35.9,30.0 C45.0,27.8 55.1,27.8 64.1,30.0 C69.6,23.4 76.2,17.2 82.0,13.1 C86.5,8.8 89.4,3.1 90.4,0.0 C90.6,4.0 89.9,7.3 88.8,10.3 C90.1,9.4 91.4,7.7 92.6,6.0 C92.1,8.9 90.9,11.8 89.1,14.5 C91.8,26.3 91.1,35.5 87.1,47.9 C90.1,56.2 91.3,63.6 94.9,72.8 L88.0,73.4 L92.4,77.2 C84.3,81.9 76.8,85.6 69.4,90.1 C64.4,93.5 64.4,96.4 55.3,99.1 C52.8,99.8 51.2,100.0 50.0,100.0 C48.8,100.0 47.2,99.8 44.7,99.1 C35.6,96.4 35.6,93.5 30.6,90.1 C23.2,85.6 15.7,81.9 7.6,77.2 L12.0,73.4 L5.1,72.8 C8.7,63.6 9.9,56.2 12.9,47.9 C8.9,35.5 8.2,26.3 10.9,14.5 C9.1,11.8 7.9,8.9 7.4,6.0 C8.6,7.7 9.9,9.4 11.2,10.3 C10.1,7.3 9.4,4.0 9.6,0.0 Z"
 
-/** Compact brand mark: lynx head silhouette with a live pair of [LynxEyes] inside it. */
 @Composable
 fun LynxMark(
     modifier: Modifier = Modifier,
@@ -357,7 +330,7 @@ fun LynxMark(
     headColor: Color = GraphiteSlate,
     eyesContentDescription: String? = null,
 ) {
-    val headPath = remember { buildLynxHeadPath() }
+    val headPath = remember { PathParser().parsePathString(HEAD_PATH).toPath() }
     BoxWithConstraints(modifier = modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val side = min(size.width, size.height)
@@ -368,15 +341,27 @@ fun LynxMark(
                 scale(scale, scale, Offset.Zero)
             }) {
                 drawPath(headPath, headColor)
+                if (state != LynxEyesState.NORMAL) {
+                    // Static glow around each eye, as in the brand art. No blur.
+                    listOf(30f, 70f).forEach { x ->
+                        val c = Offset(x, 64f)
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(state.eyeColor.copy(alpha = 0.22f), Color.Transparent), c, 22f,
+                            ),
+                            radius = 22f, center = c,
+                        )
+                    }
+                }
             }
         }
-        val eyesWidth = maxWidth * 0.58f
+        val eyesWidth = minOf(maxWidth, maxHeight) * 0.60f
         val eyesHeight = eyesWidth / LYNX_EYES_ASPECT_RATIO
         LynxEyes(
             state = state,
             contentDescription = eyesContentDescription ?: state.defaultContentDescription,
             modifier = Modifier
-                .offset(x = (maxWidth - eyesWidth) / 2f, y = maxHeight * 0.58f - eyesHeight / 2f)
+                .offset(x = (maxWidth - eyesWidth) / 2f, y = maxHeight * 0.64f - eyesHeight / 2f)
                 .size(eyesWidth, eyesHeight),
         )
     }

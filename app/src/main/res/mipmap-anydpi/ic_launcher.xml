@@ -1,23 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="@color/obsidian_black"
-        android:pathData="M0,0 H108 V108 H0 Z" />
-    <group
-        android:scaleX="0.64"
-        android:scaleY="0.64"
-        android:translateX="22"
-        android:translateY="22">
-        <path
-            android:fillColor="@color/graphite_slate"
-            android:pathData="M50,27 C44,27 38,25 33,22 C30,15 27,9 24,5 C22,13 19,18 16,23 C10,36 8,50 9,62 C9,66 10,68 12,69 C22,77 34,87 42,91 C45,93 48,94 50,94 C52,94 55,93 58,91 C66,87 78,77 88,69 C90,68 91,66 91,62 C92,50 90,36 84,23 C81,18 78,13 76,5 C73,9 70,15 67,22 C62,25 56,27 50,27 Z" />
-        <path
-            android:fillColor="@color/focus_amber"
-            android:fillType="evenOdd"
-            android:pathData="M25,50 C32,48 40,49 47,52 C48,56 48,59 49,63 C43,65 36,66 30,63 C26,59 24,54 25,50 Z M37,51 C35,54 35,58 37,61 C39,58 39,54 37,51 Z M75,50 C68,48 60,49 53,52 C52,56 52,59 51,63 C57,65 64,66 70,63 C74,59 76,54 75,50 Z M63,51 C61,54 61,58 63,61 C65,58 65,54 63,51 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="@color/obsidian_black" android:pathData="M0,0 H108 V108 H0 Z" />
+    <group android:scaleX="0.52" android:scaleY="0.52" android:translateX="28" android:translateY="28">
+        <path android:fillColor="@color/graphite_slate" android:pathData="M9.6,0.0 C10.6,3.1 13.5,8.8 18.0,13.1 C23.8,17.2 30.5,23.4 35.9,30.0 C45.0,27.8 55.1,27.8 64.1,30.0 C69.6,23.4 76.2,17.2 82.0,13.1 C86.5,8.8 89.4,3.1 90.4,0.0 C90.6,4.0 89.9,7.3 88.8,10.3 C90.1,9.4 91.4,7.7 92.6,6.0 C92.1,8.9 90.9,11.8 89.1,14.5 C91.8,26.3 91.1,35.5 87.1,47.9 C90.1,56.2 91.3,63.6 94.9,72.8 L88.0,73.4 L92.4,77.2 C84.3,81.9 76.8,85.6 69.4,90.1 C64.4,93.5 64.4,96.4 55.3,99.1 C52.8,99.8 51.2,100.0 50.0,100.0 C48.8,100.0 47.2,99.8 44.7,99.1 C35.6,96.4 35.6,93.5 30.6,90.1 C23.2,85.6 15.7,81.9 7.6,77.2 L12.0,73.4 L5.1,72.8 C8.7,63.6 9.9,56.2 12.9,47.9 C8.9,35.5 8.2,26.3 10.9,14.5 C9.1,11.8 7.9,8.9 7.4,6.0 C8.6,7.7 9.9,9.4 11.2,10.3 C10.1,7.3 9.4,4.0 9.6,0.0 Z" />
+        <path android:fillColor="@color/focus_amber" android:pathData="M21.3,56.6 C24.7,56.6 27.6,57.1 30.2,57.9 C29.2,62.0 30.0,65.7 31.9,67.9 C33.9,65.7 34.8,62.8 34.5,59.7 C39.2,62.1 41.6,66.1 42.5,72.1 L39.6,68.8 C32.9,71.9 27.1,70.7 24.2,65.7 C22.3,62.4 21.5,59.5 21.3,56.6 Z M78.7,56.6 C75.4,56.6 72.5,57.1 69.8,57.9 C70.8,62.0 70.0,65.7 68.1,67.9 C66.1,65.7 65.2,62.8 65.5,59.7 C60.9,62.1 58.4,66.1 57.5,72.1 L60.4,68.8 C67.1,71.9 72.9,70.7 75.8,65.7 C77.7,62.4 78.5,59.5 78.7,56.6 Z" />
     </group>
 </vector>
