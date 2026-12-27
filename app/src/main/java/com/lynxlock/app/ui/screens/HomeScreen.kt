@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.ui.components.LynxChoiceChip
@@ -66,12 +67,6 @@ fun HomeScreen(
                 .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LynxMark(
-                modifier = Modifier.size(36.dp),
-                state = LynxEyesState.NORMAL,
-                eyesContentDescription = "LynxLock mark, normal eyes",
-            )
-            Spacer(Modifier.width(10.dp))
             Text(
                 text = "LynxLock",
                 style = LynxText.wordmark,
@@ -89,6 +84,26 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "hero") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    LynxMark(modifier = Modifier.size(132.dp), state = LynxEyesState.NORMAL)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Close your notes. Lock out the noise.",
+                        style = LynxText.title,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Unlock only when you prove you know it.",
+                        style = LynxText.meta,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
             item(key = "stats") {
                 StatStrip(state)
             }

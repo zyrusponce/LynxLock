@@ -18,6 +18,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -25,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lynxlock.app.ui.components.LynxSplash
 import com.lynxlock.app.ui.navigation.LynxLockNavGraph
 import com.lynxlock.app.ui.state.MainViewModel
 import com.lynxlock.app.ui.theme.BorderSubtle
@@ -56,6 +60,8 @@ fun LynxLockApp(viewModel: MainViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // Saveable, so rotating the phone does not replay the opening animation.
+    var showSplash by rememberSaveable { mutableStateOf(true) }
 
     val notify: (String) -> Unit = { message ->
         scope.launch {
@@ -94,6 +100,9 @@ fun LynxLockApp(viewModel: MainViewModel = viewModel()) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
+        }
+        if (showSplash) {
+            LynxSplash(onFinished = { showSplash = false })
         }
     }
 }
