@@ -1,6 +1,5 @@
 package com.lynxlock.app.ui.screens
 
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +21,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,15 +63,21 @@ fun ActiveStudyScreen(
         return
     }
 
-    // Back is free only in Normal mode or after a Timeout timer reaches 00:00.
+    // Back is free only in Normal mode. Timeout and Deep Focus stay locked until passed.
     BackHandler {
-        val timeoutExpired = session.mode == StrictnessMode.TIMEOUT &&
-            session.timeoutEndsAtElapsed != null &&
-            SystemClock.elapsedRealtime() >= session.timeoutEndsAtElapsed
-        when {
-            session.mode == StrictnessMode.NORMAL || timeoutExpired -> onExit()
-            session.mode == StrictnessMode.TIMEOUT -> notify("Switch locked until timer ends")
-            else -> notify("Pass the assessment to unlock")
+        when (session.mode) {
+            StrictnessMode.NORMAL -> onExit()
+            StrictnessMode.TIMEOUT -> notify("Switch locked until timer ends")
+            StrictnessMode.DEEP_FOCUS -> notify("Pass the assessment to unlock")
+        }
+    }
+
+    // Timeout reaching 00:00 automatically moves into the closed-book assessment.
+    val timeoutEndsAt = session.timeoutEndsAtElapsed
+    if (session.mode == StrictnessMode.TIMEOUT && timeoutEndsAt != null) {
+        val timeoutRemaining by rememberMonotonicRemaining(timeoutEndsAt)
+        LaunchedEffect(timeoutRemaining <= 0L) {
+            if (timeoutRemaining <= 0L) onStartAssessment()
         }
     }
 
@@ -167,7 +173,6 @@ private fun StudyHeader(
 
         StrictnessMode.TIMEOUT -> TimeoutHeader(
             session = session,
-            onExit = onExit,
             onLockedTap = onLockedTap,
         )
 
@@ -213,7 +218,6 @@ private fun StudyHeader(
 @Composable
 private fun TimeoutHeader(
     session: StudySession,
-    onExit: () -> Unit,
     onLockedTap: (String) -> Unit,
 ) {
     val endAt = session.timeoutEndsAtElapsed ?: 0L
@@ -232,7 +236,7 @@ private fun TimeoutHeader(
                 Text(text = "Timeout", style = LynxText.meta)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (expired) "00:00 · Apps unlocked" else "${formatCountdown(remaining)} left",
+                    text = if (expired) "00:00 · Starting assessment" else "${formatCountdown(remaining)} left",
                     style = LynxText.timerCompact,
                     color = FocusAmber,
                 )
@@ -245,7 +249,7 @@ private fun TimeoutHeader(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = if (expired) {
-                    "Timer ended. Tap the switch to end study."
+                    "Timer ended. Moving to the closed-book assessment."
                 } else {
                     "Apps stay blocked while the timer runs."
                 },
@@ -255,12 +259,12 @@ private fun TimeoutHeader(
         }
         Spacer(Modifier.width(8.dp))
         LockedSwitchPill(
-            locked = !expired,
+            locked = true,
             onTap = {
-                if (expired) onExit() else onLockedTap("Switch locked until timer ends")
+                if (expired) onLockedTap("Pass the assessment to unlock") else onLockedTap("Switch locked until timer ends")
             },
             contentDescription = if (expired) {
-                "Switch unlocked. Tap to end the study session."
+                "Switch locked on. Moving to the closed-book assessment."
             } else {
                 "Switch locked on. Tap for details."
             },

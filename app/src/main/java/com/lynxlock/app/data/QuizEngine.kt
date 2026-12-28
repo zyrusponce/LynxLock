@@ -1,30 +1,32 @@
 package com.lynxlock.app.data
 
+import com.lynxlock.app.domain.engine.QuizGrader
 import com.lynxlock.app.ui.model.QuestionMode
 import com.lynxlock.app.ui.model.QuizQuestion
 import com.lynxlock.app.ui.model.StudyItem
 import kotlin.random.Random
 
 /**
- * Deterministic closed-book quiz builder and grader. No AI rewriting:
- * every prompt and expected answer comes straight from the student's own text.
+ * Deterministic closed-book quiz builder. No AI rewriting: every prompt, choice, and expected
+ * answer comes straight from the student's own text. Grading lives in [QuizGrader].
  */
 object QuizEngine {
 
     private val parenthetical = Regex("""\s*\([^)]*\)""")
-    private val nonAlphanumeric = Regex("""[^a-z0-9]+""")
-    private val stopWords = setOf(
-        "a", "an", "the", "of", "to", "in", "on", "at", "and", "or", "is", "are", "was", "were",
-        "be", "been", "by", "for", "from", "that", "this", "with", "as", "its", "it", "their",
-        "there", "into", "than", "which", "when", "where", "not", "can", "has", "have",
-    )
 
     /**
      * Builds one question per item in [items] (in the order of [chunkItems]) and shuffles the
      * question order with [seed]. Question modes stay tied to the item's position in the chunk.
+     * Scenario distractors come from sibling terms in [deckItems] (the whole reviewer deck).
      */
-    fun buildQuestions(items: List<StudyItem>, chunkItems: List<StudyItem>, seed: Int): List<QuizQuestion> {
+    fun buildQuestions(
+        items: List<StudyItem>,
+        chunkItems: List<StudyItem>,
+        seed: Int,
+        deckItems: List<StudyItem> = chunkItems,
+    ): List<QuizQuestion> {
         val wanted = items.map { it.id }.toSet()
+        val distractorPool = if (deckItems.isNotEmpty()) deckItems else chunkItems
         val questions = chunkItems.withIndex()
             .filter { (_, item) -> item.id in wanted }
             .map { (originalIndex, item) ->
@@ -57,8 +59,8 @@ object QuizEngine {
                         )
                     }
                     else -> {
-                        val distractors = chunkItems.asSequence()
-                            .filter { it.id != item.id }
+                        val distractors = distractorPool.asSequence()
+                            .filter { it.id != item.id && it.term != item.term }
                             .map { it.term }
                             .distinct()
                             .sorted()
@@ -95,35 +97,12 @@ object QuizEngine {
     }
 
     fun grade(question: QuizQuestion, rawAnswer: String, selectedChoice: Int?): Boolean = when (question.mode) {
-        QuestionMode.SCENARIO_CHECK -> selectedChoice != null && selectedChoice == question.correctChoiceIndex
-        QuestionMode.FILL_IN_THE_BLANK -> isTermMatch(rawAnswer, question.expectedAnswer)
-        QuestionMode.VERBATIM_MATCH -> isDefinitionMatch(rawAnswer, question.expectedAnswer)
+        QuestionMode.SCENARIO_CHECK -> QuizGrader.matchesChoice(selectedChoice, question.correctChoiceIndex)
+        QuestionMode.FILL_IN_THE_BLANK -> QuizGrader.matchesTerm(rawAnswer, question.expectedAnswer)
+        QuestionMode.VERBATIM_MATCH -> QuizGrader.matchesAnswer(rawAnswer, question.expectedAnswer)
     }
 
-    fun normalize(text: String): String = text.lowercase().replace(nonAlphanumeric, " ").trim()
+    fun isPassing(correct: Int, total: Int): Boolean = QuizGrader.isPassing(correct, total)
 
-    /** Accepts the full term or its core form without the abbreviation in parentheses. */
-    fun isTermMatch(answer: String, expected: String): Boolean {
-        val normalizedAnswer = normalize(answer)
-        if (normalizedAnswer.isEmpty()) return false
-        val core = expected.replace(parenthetical, "").trim()
-        return listOf(expected, core).any { normalize(it) == normalizedAnswer }
-    }
-
-    /** Passes when the answer covers at least 80% of the definition's significant words. */
-    fun isDefinitionMatch(answer: String, expected: String): Boolean {
-        val normalizedAnswer = normalize(answer)
-        if (normalizedAnswer.isEmpty()) return false
-        val normalizedExpected = normalize(expected)
-        if (normalizedAnswer == normalizedExpected) return true
-        val answerTokens = normalizedAnswer.split(' ').toSet()
-        val expectedTokens = normalizedExpected.split(' ')
-            .filter { it.length > 1 && it !in stopWords }
-            .toSet()
-        if (expectedTokens.isEmpty()) return normalizedAnswer == normalizedExpected
-        val covered = expectedTokens.count { it in answerTokens }
-        return covered * 100 >= expectedTokens.size * 80
-    }
-
-    fun isPassing(correct: Int, total: Int): Boolean = total > 0 && correct * 100 >= total * 80
+    fun scorePercent(correct: Int, total: Int): Int = QuizGrader.scorePercent(correct, total)
 }

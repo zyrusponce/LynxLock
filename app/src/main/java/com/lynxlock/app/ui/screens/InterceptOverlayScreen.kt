@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,18 +65,20 @@ import com.lynxlock.app.ui.theme.SignalCrimson
 import com.lynxlock.app.ui.theme.SurfaceElevated
 import com.lynxlock.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.os.SystemClock
 
 @Composable
 fun InterceptOverlayScreen(
     state: MainUiState,
     onReturn: () -> Unit,
-    onUseEmergencyPass: () -> Boolean,
+    onUseEmergencyPass: suspend (reason: String, waitStartedAtElapsedMs: Long) -> Boolean,
     notify: (String) -> Unit,
 ) {
     var showEmergencyDialog by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val app = state.interceptApp
+    val scope = rememberCoroutineScope()
 
     // Double subtle pulse when the intercept triggers.
     LaunchedEffect(Unit) {
@@ -169,11 +172,15 @@ fun InterceptOverlayScreen(
     if (showEmergencyDialog) {
         EmergencyPassDialog(
             onDismiss = { showEmergencyDialog = false },
-            onConfirm = {
-                if (onUseEmergencyPass()) {
-                    showEmergencyDialog = false
-                    notify("Emergency Pass used. Apps are open for 5 minutes.")
-                    onReturn()
+            onConfirm = { reason, waitStartedAt ->
+                scope.launch {
+                    if (onUseEmergencyPass(reason, waitStartedAt)) {
+                        showEmergencyDialog = false
+                        notify("Emergency Pass used. Apps are unlocked.")
+                        onReturn()
+                    } else {
+                        notify("Emergency Pass is not available yet.")
+                    }
                 }
             },
         )
@@ -183,11 +190,12 @@ fun InterceptOverlayScreen(
 @Composable
 private fun EmergencyPassDialog(
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (reason: String, waitStartedAtElapsedMs: Long) -> Unit,
 ) {
     var reason by rememberSaveable { mutableStateOf("") }
     val waitTotalMs = MockLynxLockData.EMERGENCY_PASS_WAIT_SECONDS * 1000L
-    val endAt = rememberSaveable { SystemClock.elapsedRealtime() + waitTotalMs }
+    val waitStartedAt = rememberSaveable { SystemClock.elapsedRealtime() }
+    val endAt = waitStartedAt + waitTotalMs
     val remaining by rememberMonotonicRemaining(endAt)
     val words = remember(reason) {
         reason.trim().split(Regex("\\s+")).count { it.isNotBlank() }
@@ -272,7 +280,7 @@ private fun EmergencyPassDialog(
                 Spacer(Modifier.height(16.dp))
                 LynxCrimsonButton(
                     text = "Unlock apps",
-                    onClick = onConfirm,
+                    onClick = { onConfirm(reason, waitStartedAt) },
                     enabled = canUnlock,
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lynxlock.app.data.MockLynxLockData
-import com.lynxlock.app.data.ReviewerJson
+import com.lynxlock.app.data.share.ReviewerShareCodec
 import com.lynxlock.app.ui.components.BlockedAppRow
 import com.lynxlock.app.ui.components.LynxPill
 import com.lynxlock.app.ui.components.LynxPrimaryButton
@@ -249,7 +249,7 @@ private fun AccessibilityCard(
     state: MainUiState,
     onOpenAccessibilitySettings: () -> Unit,
 ) {
-    val ready = state.accessibilityConsent
+    val ready = state.accessibilityServiceEnabled
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -270,7 +270,11 @@ private fun AccessibilityCard(
                 Text(text = "Accessibility service", style = LynxText.title)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (ready) "Disclosure accepted" else "Disclosure not accepted",
+                    text = when {
+                        ready -> "Enabled in Android settings"
+                        state.disclosureAccepted || state.accessibilityConsent -> "Disclosure accepted · not enabled yet"
+                        else -> "Disclosure not accepted"
+                    },
                     style = LynxText.meta,
                 )
             }
@@ -408,7 +412,7 @@ private fun ShareSheet(
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
-    val exportJson = remember(state.reviewers) { ReviewerJson.encode(state.reviewers) }
+    val exportJson = remember(state.reviewers) { ReviewerShareCodec.encodeReviewers(state.reviewers) }
     var importText by rememberSaveable { mutableStateOf("") }
     var importError by rememberSaveable { mutableStateOf<String?>(null) }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -540,7 +544,7 @@ private fun ShareSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = {
                                     Text(
-                                        text = "[{\"title\": \"NCM 112 — Fluids\", \"chunkSize\": 7, \"items\": [{\"term\": \"…\", \"definition\": \"…\"}]}]",
+                                        text = "{\"schemaVersion\":1,\"title\":\"NCM 112 — Fluids\",\"chunkSize\":7,\"chunks\":[{\"orderIndex\":0,\"items\":[{\"prompt\":\"…\",\"exactAnswer\":\"…\"}]}]}",
                                         style = LynxText.code.copy(fontSize = 12.sp, lineHeight = 18.sp),
                                     )
                                 },

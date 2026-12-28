@@ -48,13 +48,21 @@ fun LynxLockNavGraph(
     state: MainUiState,
     notify: (String) -> Unit,
     modifier: Modifier = Modifier,
+    startDestination: String = LynxRoutes.DISCLOSURE,
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
 
+    fun navigateHomeClearingStack() {
+        navController.navigate(LynxRoutes.HOME) {
+            popUpTo(0) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
     NavHost(
         navController = navController,
-        startDestination = LynxRoutes.DISCLOSURE,
+        startDestination = startDestination,
         modifier = modifier,
     ) {
         composable(LynxRoutes.DISCLOSURE) {
@@ -124,21 +132,32 @@ fun LynxLockNavGraph(
         }
 
         composable(LynxRoutes.STUDY) {
+            val hasAttempt = state.session?.attempt != null
+            LaunchedEffect(hasAttempt) {
+                if (hasAttempt) {
+                    navController.navigate(LynxRoutes.ASSESSMENT) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+            LaunchedEffect(state.session == null) {
+                if (state.session == null) navigateHomeClearingStack()
+            }
             ActiveStudyScreen(
                 state = state,
                 onExit = {
                     viewModel.endSession()
                     navController.popBackStack(LynxRoutes.HOME, inclusive = false)
                 },
-                onStartAssessment = {
-                    viewModel.startAssessment()
-                    navController.navigate(LynxRoutes.ASSESSMENT)
-                },
+                onStartAssessment = viewModel::startAssessment,
                 notify = notify,
             )
         }
 
         composable(LynxRoutes.ASSESSMENT) {
+            LaunchedEffect(state.session == null) {
+                if (state.session == null) navigateHomeClearingStack()
+            }
             AssessmentScreen(
                 state = state,
                 onSubmit = viewModel::submitAnswer,
@@ -155,13 +174,16 @@ fun LynxLockNavGraph(
                 },
                 onExitToHome = {
                     viewModel.endSession()
-                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    navigateHomeClearingStack()
                 },
                 notify = notify,
             )
         }
 
         composable(LynxRoutes.RELOCK) {
+            LaunchedEffect(state.session == null) {
+                if (state.session == null) navigateHomeClearingStack()
+            }
             MiniRelockScreen(
                 state = state,
                 onRetestReady = {
@@ -172,7 +194,7 @@ fun LynxLockNavGraph(
                 },
                 onExitToHome = {
                     viewModel.endSession()
-                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    navigateHomeClearingStack()
                 },
                 notify = notify,
             )

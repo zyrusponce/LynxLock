@@ -1,10 +1,19 @@
 package com.lynxlock.app.ui.state
 
+import android.app.Application
 import android.os.SystemClock
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.lynxlock.app.LynxLockApplication
+import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.data.QuizEngine
-import com.lynxlock.app.data.ReviewerJson
-import com.lynxlock.app.data.ReviewerParser
+import com.lynxlock.app.data.datastore.PersistedLockState
+import com.lynxlock.app.data.share.ReviewerShareCodec
+import com.lynxlock.app.domain.engine.EmergencyPassPolicy
+import com.lynxlock.app.domain.engine.QuizGrader
+import com.lynxlock.app.domain.engine.SessionEngine
+import com.lynxlock.app.domain.engine.SessionPhase
+import com.lynxlock.app.service.LynxLockAccessibilityService
 import com.lynxlock.app.ui.model.AnswerOutcome
 import com.lynxlock.app.ui.model.AssessmentAttempt
 import com.lynxlock.app.ui.model.Reviewer
@@ -13,26 +22,199 @@ import com.lynxlock.app.ui.model.SetupDraft
 import com.lynxlock.app.ui.model.StrictnessMode
 import com.lynxlock.app.ui.model.StudySession
 import com.lynxlock.app.ui.model.TIMEOUT_DURATION_OPTIONS
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
-class MainViewModel : ViewModel() {
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as LynxLockApplication).container
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private var customReviewerCounter = 0
-    private var importCounter = 0
+    private var persisted = PersistedLockState()
 
     private fun update(transform: (MainUiState) -> MainUiState) {
         _uiState.value = transform(_uiState.value)
     }
 
+    init {
+        viewModelScope.launch {
+            container.ensureInitialized()
+            persisted = container.lockStateStore.state.first()
+            val initialReviewers = container.reviewerRepository.reviewers.first()
+            update { it.copy(reviewers = initialReviewers) }
+            loadInstalledAppsInternal(persisted)
+            restoreSession(persisted)
+            update {
+                it.copy(
+                    isLoaded = true,
+                    disclosureAccepted = persisted.disclosureAccepted,
+                    accessibilityConsent = persisted.disclosureAccepted,
+                    accessibilityServiceEnabled = LynxLockAccessibilityService.isServiceEnabled(getApplication()),
+                    emergencyPassesLeft = emergencyPassesLeftFor(persisted),
+                )
+            }
+            launch {
+                container.reviewerRepository.reviewers.collect { reviewers ->
+                    update { it.copy(reviewers = reviewers) }
+                }
+            }
+            launch {
+                container.lockStateStore.state.collect { state -> onPersistedState(state) }
+            }
+        }
+    }
+
+    private fun onPersistedState(next: PersistedLockState) {
+        persisted = next
+        val left = emergencyPassesLeftFor(next)
+        update { state ->
+            state.copy(
+                disclosureAccepted = next.disclosureAccepted || state.disclosureAccepted,
+                emergencyPassesLeft = left,
+            )
+        }
+        if (next.phase == SessionPhase.ASSESSMENT) {
+            val session = _uiState.value.session
+            if (session != null && session.attempt == null && session.relockEndsAtElapsed == null) {
+                startAssessment()
+            }
+        }
+        if (next.phase == SessionPhase.UNLOCKED) {
+            val session = _uiState.value.session
+            if (session != null && session.outcome == null) {
+                update { it.copy(session = null) }
+            }
+        }
+    }
+
+    private fun emergencyPassesLeftFor(state: PersistedLockState): Int =
+        if (container.emergencyPassPolicy.isQuotaAvailable(
+                state.emergencyPassUsedAtEpochMs,
+                System.currentTimeMillis(),
+            )
+        ) {
+            MockLynxLockData.MAX_EMERGENCY_PASSES
+        } else {
+            0
+        }
+
+    private suspend fun loadInstalledAppsInternal(snapshot: PersistedLockState) {
+        val catalog = withContext(Dispatchers.IO) {
+            container.installedAppsRepository.loadCatalog(snapshot.defaultBlocklist)
+        }
+        update { state ->
+            val defaultIds = catalog.defaultBlockedIds
+            state.copy(
+                installedApps = catalog.installed,
+                safetyApps = catalog.safety,
+                defaultBlockedAppIds = defaultIds,
+                setup = if (state.setup.chunkId == null) {
+                    state.setup.copy(blockedAppIds = defaultIds)
+                } else {
+                    state.setup
+                },
+                interceptAppId = state.interceptAppId?.takeIf { id -> catalog.installed.any { it.id == id } },
+            )
+        }
+    }
+
+    private suspend fun restoreSession(state: PersistedLockState) {
+        if (state.phase == SessionPhase.IDLE) return
+        if (state.phase == SessionPhase.UNLOCKED) {
+            container.sessionEngine.endSession()
+            return
+        }
+        val chunkId = state.activeChunkId ?: return
+        val pair = _uiState.value.chunkById(chunkId.toString())
+        if (pair == null) {
+            container.sessionEngine.endSession()
+            return
+        }
+        val (reviewer, chunk) = pair
+        val now = SystemClock.elapsedRealtime()
+        val mode = state.mode
+        val isStudyingTimeout = mode == StrictnessMode.TIMEOUT &&
+            state.phase == SessionPhase.STUDYING &&
+            state.lockDurationMs > 0L
+        val timeoutMinutes = if (isStudyingTimeout) {
+            val storedMinutes = (state.lockDurationMs / 60_000L).toInt()
+            TIMEOUT_DURATION_OPTIONS.minByOrNull { kotlin.math.abs(it - storedMinutes) } ?: 20
+        } else {
+            20
+        }
+        val timeoutEndsAt = if (isStudyingTimeout) state.lockStartElapsedMs + state.lockDurationMs else null
+        var session = StudySession(
+            reviewerId = reviewer.id,
+            reviewerTitle = reviewer.title,
+            chunkId = chunk.id,
+            chunkIndex = chunk.index,
+            chunk = chunk,
+            mode = mode,
+            timeoutMinutes = timeoutMinutes,
+            startedAtElapsed = if (state.sessionStartedAtElapsedMs > 0L) state.sessionStartedAtElapsedMs else now,
+            timeoutEndsAtElapsed = timeoutEndsAt,
+            blockedAppIds = state.selectedBlocklist,
+        )
+        when (state.phase) {
+            SessionPhase.STUDYING -> {
+                if (mode == StrictnessMode.TIMEOUT && timeoutEndsAt != null && now >= timeoutEndsAt) {
+                    container.sessionEngine.onTimeoutElapsed()
+                    val questions = QuizEngine.buildQuestions(
+                        items = session.chunk.items,
+                        chunkItems = session.chunk.items,
+                        seed = assessmentSeed(session.chunkId, 1),
+                        deckItems = reviewer.items,
+                    )
+                    session = session.copy(
+                        attempt = AssessmentAttempt(questions = questions, isRetest = false),
+                        attemptCounter = 1,
+                    )
+                    update { it.copy(session = session) }
+                    container.sessionEngine.enterAssessment()
+                } else {
+                    update { it.copy(session = session) }
+                }
+            }
+            SessionPhase.ASSESSMENT -> {
+                // Backgrounding during an assessment resets the attempt: restore with a fresh queue.
+                val questions = QuizEngine.buildQuestions(
+                    items = session.chunk.items,
+                    chunkItems = session.chunk.items,
+                    seed = assessmentSeed(session.chunkId, 1),
+                    deckItems = reviewer.items,
+                )
+                session = session.copy(
+                    attempt = AssessmentAttempt(questions = questions, isRetest = false),
+                    attemptCounter = 1,
+                )
+                update { it.copy(session = session) }
+            }
+            SessionPhase.MINI_RELOCK -> {
+                val storedEnd = state.lockStartElapsedMs + state.lockDurationMs
+                val endAt = if (storedEnd > 0L) storedEnd else now + RELOCK_DURATION_MS
+                session = session.copy(
+                    relockEndsAtElapsed = endAt,
+                    relockMissedItemIds = state.relockMissedItemIds.map { it.toString() },
+                )
+                update { it.copy(session = session) }
+            }
+            SessionPhase.IDLE, SessionPhase.UNLOCKED -> Unit
+        }
+    }
+
     // region Disclosure
 
-    fun acceptDisclosure(consent: Boolean) = update {
-        it.copy(disclosureAccepted = true, accessibilityConsent = consent)
+    fun acceptDisclosure(consent: Boolean) {
+        update { it.copy(disclosureAccepted = true, accessibilityConsent = consent) }
+        viewModelScope.launch { container.lockStateStore.setDisclosureAccepted(true) }
     }
 
     // endregion
@@ -79,6 +261,7 @@ class MainViewModel : ViewModel() {
         val draft = state.setup
         val pair = state.chunkById(draft.chunkId ?: return false) ?: return false
         val (reviewer, chunk) = pair
+        val chunkId = chunk.id.toLongOrNull() ?: return false
         val now = SystemClock.elapsedRealtime()
         val session = StudySession(
             reviewerId = reviewer.id,
@@ -97,23 +280,37 @@ class MainViewModel : ViewModel() {
             blockedAppIds = draft.blockedAppIds,
         )
         update { it.copy(session = session) }
+        viewModelScope.launch {
+            container.sessionEngine.startStudy(
+                chunkId = chunkId,
+                mode = draft.mode,
+                timeoutMinutes = draft.timeoutMinutes,
+                blocklistPackages = draft.blockedAppIds,
+            )
+        }
         return true
     }
 
-    fun endSession() = update { it.copy(session = null) }
+    fun endSession() {
+        update { it.copy(session = null) }
+        viewModelScope.launch { container.sessionEngine.endSession() }
+    }
 
     // endregion
 
     // region Assessment
 
     fun startAssessment() {
+        if (_uiState.value.session?.attempt != null) return
         update { state ->
             val session = state.session ?: return@update state
             val counter = session.attemptCounter + 1
+            val reviewer = state.reviewerById(session.reviewerId)
             val questions = QuizEngine.buildQuestions(
                 items = session.chunk.items,
                 chunkItems = session.chunk.items,
                 seed = assessmentSeed(session.chunkId, counter),
+                deckItems = reviewer?.items ?: session.chunk.items,
             )
             state.copy(
                 session = session.copy(
@@ -129,24 +326,40 @@ class MainViewModel : ViewModel() {
                 )
             )
         }
+        viewModelScope.launch { container.sessionEngine.enterAssessment() }
     }
 
-    /** Peek Back at Notes: the attempt restarts from item 1 with a reshuffled question order. */
-    fun peekAndRestart() {
+    /** Peek Back at Notes: clears answers, reshuffles the queue, and restarts the attempt. */
+    fun peekAndRestart() = resetCurrentAttempt()
+
+    /** Anti-cheat: leaving the assessment clears answers and restarts with a fresh queue. */
+    fun onAppBackgroundedDuringAssessment() {
+        if (_uiState.value.session?.attempt != null) resetCurrentAttempt()
+    }
+
+    private fun resetCurrentAttempt() {
         update { state ->
             val session = state.session ?: return@update state
             val attempt = session.attempt ?: return@update state
             val counter = session.attemptCounter + 1
+            val reviewer = state.reviewerById(session.reviewerId)
+            val missed = session.relockMissedItemIds.toSet()
+            val items = if (attempt.isRetest && missed.isNotEmpty()) {
+                session.chunk.items.filter { it.id in missed }
+            } else {
+                session.chunk.items
+            }
             val questions = QuizEngine.buildQuestions(
-                items = session.chunk.items,
+                items = items,
                 chunkItems = session.chunk.items,
-                seed = assessmentSeed(session.chunkId, counter),
+                seed = assessmentSeed(session.chunkId, counter) + if (attempt.isRetest) 5 else 0,
+                deckItems = reviewer?.items ?: session.chunk.items,
             )
             state.copy(
                 session = session.copy(
                     attempt = AssessmentAttempt(
                         questions = questions,
-                        isRetest = false,
+                        isRetest = attempt.isRetest,
                         peekCount = attempt.peekCount + 1,
                     ),
                     attemptCounter = counter,
@@ -197,10 +410,10 @@ class MainViewModel : ViewModel() {
         }
 
         return if (passing) {
-            finishSession(updated)
+            finishSession(updated, correctCount, total)
             AnswerOutcome.PASSED
         } else {
-            startRelock(updated, missed)
+            startRelock(updated, missed, correctCount, total)
             AnswerOutcome.NEEDS_RELOCK
         }
     }
@@ -212,10 +425,12 @@ class MainViewModel : ViewModel() {
             if (missed.isEmpty()) return@update state
             val counter = session.attemptCounter + 1
             val items = session.chunk.items.filter { it.id in missed }
+            val reviewer = state.reviewerById(session.reviewerId)
             val questions = QuizEngine.buildQuestions(
                 items = items,
                 chunkItems = session.chunk.items,
                 seed = assessmentSeed(session.chunkId, counter) + 5,
+                deckItems = reviewer?.items ?: session.chunk.items,
             )
             state.copy(
                 session = session.copy(
@@ -225,22 +440,41 @@ class MainViewModel : ViewModel() {
                 )
             )
         }
+        viewModelScope.launch { container.sessionEngine.enterAssessment() }
     }
 
     private fun assessmentSeed(chunkId: String, counter: Int): Int = chunkId.hashCode() * 31 + counter * 97
 
-    private fun startRelock(session: StudySession, missedItemIds: List<String>) {
-        update {
-            it.copy(
+    private fun startRelock(
+        session: StudySession,
+        missedItemIds: List<String>,
+        correctCount: Int,
+        total: Int,
+    ) {
+        val endAt = SystemClock.elapsedRealtime() + RELOCK_DURATION_MS
+        update { state ->
+            state.copy(
                 session = session.copy(
                     relockMissedItemIds = missedItemIds,
-                    relockEndsAtElapsed = SystemClock.elapsedRealtime() + RELOCK_DURATION_MS,
+                    relockEndsAtElapsed = endAt,
                 )
+            )
+        }
+        val chunkId = session.chunkId.toLongOrNull() ?: return
+        val missedIds = missedItemIds.mapNotNull { it.toLongOrNull() }
+        val scorePercent = QuizGrader.scorePercent(correctCount, total)
+        viewModelScope.launch {
+            container.sessionEngine.recordMissedAttempt(
+                chunkId = chunkId,
+                mode = session.mode,
+                sessionStartedAtElapsedMs = session.startedAtElapsed,
+                scorePercent = scorePercent,
+                missedItemIds = missedIds,
             )
         }
     }
 
-    private fun finishSession(session: StudySession) {
+    private fun finishSession(session: StudySession, passedCorrect: Int, passedTotal: Int) {
         val elapsedSeconds = ((SystemClock.elapsedRealtime() - session.startedAtElapsed) / 1000L).coerceAtLeast(0L)
         val reviewer = _uiState.value.reviewerById(session.reviewerId)
         val nextChunkId = reviewer?.chunks?.getOrNull(session.chunkIndex + 1)?.id
@@ -278,6 +512,16 @@ class MainViewModel : ViewModel() {
                 ),
             )
         }
+        val chunkId = session.chunkId.toLongOrNull() ?: return
+        val scorePercent = QuizGrader.scorePercent(passedCorrect, passedTotal)
+        viewModelScope.launch {
+            container.sessionEngine.completeAssessment(
+                chunkId = chunkId,
+                mode = session.mode,
+                sessionStartedAtElapsedMs = session.startedAtElapsed,
+                scorePercent = scorePercent,
+            )
+        }
     }
 
     /** Selects the next chunk of the just-completed reviewer and clears the session. */
@@ -298,6 +542,7 @@ class MainViewModel : ViewModel() {
                 ),
             )
         }
+        viewModelScope.launch { container.sessionEngine.endSession() }
         return true
     }
 
@@ -308,37 +553,41 @@ class MainViewModel : ViewModel() {
     fun saveReviewer(title: String, rawText: String, chunkSize: Int): String? {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return null
-        customReviewerCounter += 1
-        val reviewerId = "custom-$customReviewerCounter"
-        val items = ReviewerParser.parseItems(rawText, reviewerId)
-        if (items.isEmpty()) return null
-        val reviewer = Reviewer(
-            id = reviewerId,
-            title = cleanTitle,
-            chunkSize = chunkSize,
-            items = items,
-            chunks = ReviewerParser.chunkItems(reviewerId, items, chunkSize),
-        )
-        update { it.copy(reviewers = listOf(reviewer) + it.reviewers) }
-        return reviewerId
+        val created: Reviewer = runBlocking(Dispatchers.IO) {
+            container.reviewerRepository.createReviewer(cleanTitle, rawText, chunkSize)
+        } ?: return null
+        update { state ->
+            state.copy(reviewers = listOf(created) + state.reviewers.filter { it.id != created.id })
+        }
+        return created.id
     }
 
     /** Returns null on success, or a user-facing error message. */
     fun importReviewers(rawJson: String): String? {
-        return try {
-            importCounter += 1
-            val imported = ReviewerJson.decode(rawJson, "imported-$importCounter")
-            update { it.copy(reviewers = imported + it.reviewers) }
-            null
+        val payloads = try {
+            ReviewerShareCodec.decodeAll(rawJson)
         } catch (error: IllegalArgumentException) {
-            error.message ?: "Could not import that JSON."
+            return error.message ?: "Could not import that JSON."
+        }
+        return try {
+            val refreshed = runBlocking(Dispatchers.IO) {
+                payloads.forEach { container.reviewerRepository.importShared(it) }
+                container.reviewerRepository.reviewers.first()
+            }
+            update { it.copy(reviewers = refreshed) }
+            null
+        } catch (error: Exception) {
+            "Could not save the imported reviewers on this device."
         }
     }
 
-    fun toggleDefaultBlockedApp(appId: String) = update { state ->
-        if (state.appById(appId)?.alwaysAllowed != false) return@update state
+    fun toggleDefaultBlockedApp(appId: String) {
+        val state = _uiState.value
+        if (state.appById(appId)?.alwaysAllowed != false) return
         val ids = state.defaultBlockedAppIds
-        state.copy(defaultBlockedAppIds = if (appId in ids) ids - appId else ids + appId)
+        val nextIds = if (appId in ids) ids - appId else ids + appId
+        update { it.copy(defaultBlockedAppIds = nextIds) }
+        viewModelScope.launch { container.sessionEngine.setDefaultBlocklist(nextIds) }
     }
 
     // endregion
@@ -352,16 +601,28 @@ class MainViewModel : ViewModel() {
         return true
     }
 
-    fun useEmergencyPass(): Boolean {
-        val state = _uiState.value
-        if (state.emergencyPassesLeft <= 0) return false
-        update { it.copy(emergencyPassesLeft = it.emergencyPassesLeft - 1) }
+    suspend fun useEmergencyPass(reason: String, waitStartedAtElapsedMs: Long): Boolean {
+        val decision = container.sessionEngine.useEmergencyPass(reason, waitStartedAtElapsedMs)
+        if (decision !is EmergencyPassPolicy.Decision.Allowed) return false
+        update { it.copy(emergencyPassesLeft = 0) }
         return true
+    }
+
+    fun refreshSystemStatus() {
+        update {
+            it.copy(
+                accessibilityServiceEnabled = LynxLockAccessibilityService.isServiceEnabled(getApplication()),
+                emergencyPassesLeft = emergencyPassesLeftFor(persisted),
+            )
+        }
+        if (_uiState.value.isLoaded) {
+            viewModelScope.launch { loadInstalledAppsInternal(persisted) }
+        }
     }
 
     // endregion
 
     companion object {
-        const val RELOCK_DURATION_MS = 60_000L
+        const val RELOCK_DURATION_MS = SessionEngine.RELOCK_DURATION_MS
     }
 }

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LynxLock</string>
+    <string name="accessibility_service_description">LynxLock checks the package name of the app in front so it can block distracting apps during a lock-in. It never reads screen content, messages, or passwords. Phone and SMS always stay open.</string>
+    <string name="lock_timer_channel_name">Active lock timer</string>
+    <string name="lock_timer_channel_description">Shows the active LynxLock countdown while distracting apps are blocked.</string>
 </resources>

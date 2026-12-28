@@ -1,7 +1,47 @@
 package com.lynxlock.app.data
 
-import com.lynxlock.app.ui.model.BlockableApp
-import com.lynxlock.app.ui.model.Reviewer
+/** Seed reviewers and shared constants. User data lives in Room and DataStore. */
+object MockLynxLockData {
+
+    const val MAX_EMERGENCY_PASSES = 1
+    const val EMERGENCY_PASS_RESET_LABEL = "Resets 7 days after use"
+    const val EMERGENCY_PASS_MIN_WORDS = 20
+    const val EMERGENCY_PASS_WAIT_SECONDS = 60
+
+    /** Distractor packages pre-selected on first run when they are installed. */
+    val KNOWN_DISTRACTOR_PACKAGES: Set<String> = setOf(
+        "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill",
+        "com.facebook.katana",
+        "com.facebook.lite",
+        "com.facebook.orca",
+        "com.instagram.android",
+        "com.google.android.youtube",
+        "com.twitter.android",
+        "com.android.chrome",
+        "com.mobile.legends",
+        "com.shopee.ph",
+    )
+
+    val seedReviewers: List<SeedReviewer> = listOf(
+        SeedReviewer(
+            title = "BSIT — SQL Joins & Normalization",
+            rawText = SQL_RAW,
+            chunkSize = 5,
+        ),
+        SeedReviewer(
+            title = "OS — Process Scheduling",
+            rawText = OS_RAW,
+            chunkSize = 7,
+        ),
+    )
+}
+
+data class SeedReviewer(
+    val title: String,
+    val rawText: String,
+    val chunkSize: Int,
+)
 
 private const val SQL_RAW = """INNER JOIN - Returns only the rows where the join condition matches in both tables.
 LEFT JOIN - Returns every row from the left table, plus matching rows from the right table; unmatched right columns are NULL.
@@ -21,48 +61,3 @@ Waiting Time - Waiting time is the total time a process spends waiting in the re
 Response Time - Response time is the time from arrival until the process first gets the CPU.
 First-Come, First-Served (FCFS) - A non-preemptive algorithm that runs processes in the order they arrive.
 Round Robin - Round Robin is a preemptive algorithm that gives each process a fixed time quantum in circular order."""
-
-object MockLynxLockData {
-
-    const val MAX_EMERGENCY_PASSES = 1
-    const val EMERGENCY_PASS_RESET_LABEL = "Resets Monday"
-    const val EMERGENCY_PASS_MIN_WORDS = 20
-    const val EMERGENCY_PASS_WAIT_SECONDS = 60
-
-    /** Eight mock installed apps that can be blocked. */
-    val installedApps: List<BlockableApp> = listOf(
-        BlockableApp("tiktok", "TikTok", "com.zhiliaoapp.musically", "TT", 2),
-        BlockableApp("facebook", "Facebook", "com.facebook.katana", "FB", 0),
-        BlockableApp("messenger", "Messenger", "com.facebook.orca", "MS", 1),
-        BlockableApp("instagram", "Instagram", "com.instagram.android", "IG", 3),
-        BlockableApp("youtube", "YouTube", "com.google.android.youtube", "YT", 0),
-        BlockableApp("mobile-legends", "Mobile Legends", "com.mobile.legends", "ML", 2),
-        BlockableApp("x", "X", "com.twitter.android", "X", 1),
-        BlockableApp("shopee", "Shopee", "com.shopee.ph", "SP", 3),
-    )
-
-    /** Safety apps pinned as ALWAYS ALLOWED in every blocklist. */
-    val safetyApps: List<BlockableApp> = listOf(
-        BlockableApp("phone", "Phone / Dialer", "com.android.dialer", "PH", 0, alwaysAllowed = true),
-        BlockableApp("sms", "SMS / Messages", "com.google.android.apps.messaging", "SM", 0, alwaysAllowed = true),
-    )
-
-    val defaultBlockedAppIds: Set<String> = setOf(
-        "tiktok", "facebook", "messenger", "instagram", "youtube", "mobile-legends",
-    )
-
-    val reviewers: List<Reviewer> = listOf(
-        ReviewerParser.buildReviewer(
-            id = "sql",
-            title = "BSIT — SQL Joins & Normalization",
-            rawText = SQL_RAW,
-            chunkSize = 5,
-        ),
-        ReviewerParser.buildReviewer(
-            id = "os",
-            title = "OS — Process Scheduling",
-            rawText = OS_RAW,
-            chunkSize = 7,
-        ),
-    )
-}

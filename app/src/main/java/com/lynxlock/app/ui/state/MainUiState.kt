@@ -1,6 +1,5 @@
 package com.lynxlock.app.ui.state
 
-import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.ui.model.BlockableApp
 import com.lynxlock.app.ui.model.Chunk
 import com.lynxlock.app.ui.model.Reviewer
@@ -8,15 +7,17 @@ import com.lynxlock.app.ui.model.SetupDraft
 import com.lynxlock.app.ui.model.StudySession
 
 data class MainUiState(
+    val isLoaded: Boolean = false,
     val disclosureAccepted: Boolean = false,
     val accessibilityConsent: Boolean = false,
-    val reviewers: List<Reviewer> = MockLynxLockData.reviewers,
-    val installedApps: List<BlockableApp> = MockLynxLockData.installedApps,
-    val safetyApps: List<BlockableApp> = MockLynxLockData.safetyApps,
-    val defaultBlockedAppIds: Set<String> = MockLynxLockData.defaultBlockedAppIds,
-    val setup: SetupDraft = SetupDraft(blockedAppIds = MockLynxLockData.defaultBlockedAppIds),
+    val accessibilityServiceEnabled: Boolean = false,
+    val reviewers: List<Reviewer> = emptyList(),
+    val installedApps: List<BlockableApp> = emptyList(),
+    val safetyApps: List<BlockableApp> = emptyList(),
+    val defaultBlockedAppIds: Set<String> = emptySet(),
+    val setup: SetupDraft = SetupDraft(),
     val session: StudySession? = null,
-    val emergencyPassesLeft: Int = MockLynxLockData.MAX_EMERGENCY_PASSES,
+    val emergencyPassesLeft: Int = 0,
     val interceptAppId: String? = null,
 ) {
     val totalChunks: Int get() = reviewers.sumOf { it.chunks.size }
