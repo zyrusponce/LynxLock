@@ -18,6 +18,8 @@ val TextSecondary = Color(0xFF9A9AA6)
 val AmberContainer = Color(0xFF241A08)
 val AmberOnPrimary = Color(0xFF0A0A0D)
 val CrimsonContainer = Color(0xFF261113)
+val SignalGreen = Color(0xFF3DD68C)
+val GreenContainer = Color(0xFF10251A)
 
 // Component states from DESIGN.md section 6.
 val AmberDisabledContainer = Color(0xFF2A261D)

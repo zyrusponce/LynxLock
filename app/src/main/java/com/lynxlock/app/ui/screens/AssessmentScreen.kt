@@ -1,5 +1,7 @@
 package com.lynxlock.app.ui.screens
 
+import android.media.AudioAttributes
+import android.media.SoundPool
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,34 +17,47 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.lynxlock.app.R
+import com.lynxlock.app.data.QuizEngine
 import com.lynxlock.app.ui.components.LynxPill
 import com.lynxlock.app.ui.components.LynxPrimaryButton
 import com.lynxlock.app.ui.components.LynxProgressBar
@@ -61,16 +76,20 @@ import com.lynxlock.app.ui.theme.CardShape
 import com.lynxlock.app.ui.theme.ControlShape
 import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.GraphiteSlate
+import com.lynxlock.app.ui.theme.GreenContainer
 import com.lynxlock.app.ui.theme.LynxMono
 import com.lynxlock.app.ui.theme.LynxSans
 import com.lynxlock.app.ui.theme.LynxText
 import com.lynxlock.app.ui.theme.ObsidianBlack
 import com.lynxlock.app.ui.theme.SignalCrimson
+import com.lynxlock.app.ui.theme.SignalGreen
 import com.lynxlock.app.ui.theme.SurfaceElevated
 import com.lynxlock.app.ui.theme.TextSecondary
 import com.lynxlock.app.ui.theme.WarmIvory
+import kotlinx.coroutines.delay
 
 private const val BLANK_MARKER = "________"
+private const val CORRECT_FEEDBACK_MS = 900L
 
 @Composable
 fun AssessmentScreen(
@@ -100,16 +119,16 @@ fun AssessmentScreen(
     var input by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableStateOf("") }
     var selectedChoice by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableIntStateOf(-1) }
     var showPeekDialog by rememberSaveable { mutableStateOf(false) }
+    var showingCorrect by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val playCorrectChime = rememberCorrectChime()
 
     val isMultipleChoice = question.mode == QuestionMode.SCENARIO_CHECK
-    val canSubmit = if (isMultipleChoice) selectedChoice >= 0 else input.isNotBlank()
+    val canSubmit = !showingCorrect && if (isMultipleChoice) selectedChoice >= 0 else input.isNotBlank()
     val isLastQuestion = attempt.index + 1 >= attempt.total
 
-    fun submit() {
-        if (!canSubmit) return
-        val choice = if (isMultipleChoice) selectedChoice else null
-        when (onSubmit(input.trim(), choice)) {
+    fun applyOutcome(outcome: AnswerOutcome) {
+        when (outcome) {
             AnswerOutcome.NEXT_QUESTION -> Unit
             AnswerOutcome.PASSED -> {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -120,6 +139,30 @@ fun AssessmentScreen(
                 onNeedsRelock()
             }
         }
+    }
+
+    fun submit() {
+        if (!canSubmit) return
+        val raw = input.trim()
+        val choice = if (isMultipleChoice) selectedChoice else null
+        if (!QuizEngine.grade(question, raw, choice)) {
+            applyOutcome(onSubmit(raw, choice))
+            return
+        }
+        showingCorrect = true
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        playCorrectChime()
+    }
+
+    // The saved feedback flag survives rotation, so the advance must resume from composition
+    // instead of a cancelled coroutine scope.
+    LaunchedEffect(showingCorrect, question.id) {
+        if (!showingCorrect) return@LaunchedEffect
+        delay(CORRECT_FEEDBACK_MS)
+        val raw = input.trim()
+        val choice = if (isMultipleChoice) selectedChoice else null
+        applyOutcome(onSubmit(raw, choice))
+        showingCorrect = false
     }
 
     Column(
@@ -183,7 +226,8 @@ fun AssessmentScreen(
                             ChoiceRow(
                                 text = choice,
                                 selected = selectedChoice == index,
-                                onClick = { selectedChoice = index },
+                                enabled = !showingCorrect,
+                                onClick = { if (!showingCorrect) selectedChoice = index },
                             )
                         }
                     }
@@ -203,6 +247,7 @@ fun AssessmentScreen(
                         },
                         minLines = 3,
                         maxLines = 6,
+                        enabled = !showingCorrect,
                         shape = ControlShape,
                         colors = lynxTextFieldColors(),
                         textStyle = LynxText.body,
@@ -222,6 +267,7 @@ fun AssessmentScreen(
                             )
                         },
                         singleLine = true,
+                        enabled = !showingCorrect,
                         shape = ControlShape,
                         colors = lynxTextFieldColors(),
                         textStyle = LynxText.body,
@@ -236,19 +282,23 @@ fun AssessmentScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 4.dp),
         ) {
-            LynxPrimaryButton(
-                text = "Submit Answer",
-                onClick = ::submit,
-                enabled = canSubmit,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (showingCorrect) {
+                CorrectFeedbackBanner(isLastQuestion = isLastQuestion)
+            } else {
+                LynxPrimaryButton(
+                    text = "Submit Answer",
+                    onClick = ::submit,
+                    enabled = canSubmit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 LynxTextButton(
                     text = "Peek back at notes",
-                    onClick = { showPeekDialog = true },
+                    onClick = { if (!showingCorrect) showPeekDialog = true },
                 )
             }
         }
@@ -291,6 +341,65 @@ fun AssessmentScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CorrectFeedbackBanner(isLastQuestion: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(ControlShape)
+            .background(GreenContainer)
+            .border(1.dp, SignalGreen, ControlShape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = SignalGreen,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (isLastQuestion) "Correct — finishing assessment" else "Correct — next item",
+            style = LynxText.label,
+            color = SignalGreen,
+        )
+    }
+}
+
+@Composable
+private fun rememberCorrectChime(): () -> Unit {
+    val context = LocalContext.current
+    val soundPool = remember {
+        SoundPool.Builder()
+            .setMaxStreams(1)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+    }
+    var soundId by remember { mutableIntStateOf(0) }
+    DisposableEffect(soundPool) {
+        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0) soundId = sampleId
+        }
+        soundPool.load(context, R.raw.answer_correct, 1)
+        onDispose {
+            soundPool.setOnLoadCompleteListener(null)
+            soundPool.release()
+        }
+    }
+    return remember(soundPool) {
+        { if (soundId != 0) soundPool.play(soundId, 1f, 1f, 1, 0, 1f) }
     }
 }
 
@@ -357,6 +466,7 @@ private fun blankHighlighted(text: String): AnnotatedString {
 private fun ChoiceRow(
     text: String,
     selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
@@ -370,7 +480,7 @@ private fun ChoiceRow(
                 color = if (selected) FocusAmber else BorderStrong,
                 shape = ControlShape,
             )
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
