@@ -64,10 +64,10 @@ fun StrictnessModeCard(
             LynxEyes(
                 state = mode.eyesState,
                 modifier = Modifier
-                    .width(44.dp)
-                    .height(20.dp),
+                    .width(68.dp)
+                    .height(28.dp),
             )
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = mode.title,

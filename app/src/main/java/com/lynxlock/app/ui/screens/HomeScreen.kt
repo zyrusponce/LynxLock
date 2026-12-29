@@ -1,5 +1,11 @@
 package com.lynxlock.app.ui.screens
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +95,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    LynxMark(modifier = Modifier.size(132.dp), state = LynxEyesState.NORMAL)
+                    HomeLynx()
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Close your notes. Lock out the noise.",
@@ -243,4 +249,17 @@ private fun ReviewerCard(
             }
         }
     }
+}
+
+/** The Home lynx steps through the eye states in the order of the brand GIF. */
+@Composable
+private fun HomeLynx() {
+    var state by remember { mutableStateOf(LynxEyesState.NORMAL) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3000)
+            state = LynxEyesState.entries[(state.ordinal + 1) % LynxEyesState.entries.size]
+        }
+    }
+    LynxMark(modifier = Modifier.size(150.dp), state = state, eyesContentDescription = "LynxLock lynx")
 }
