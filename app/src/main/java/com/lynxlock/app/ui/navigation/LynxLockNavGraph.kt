@@ -64,6 +64,11 @@ fun LynxLockNavGraph(
         navController = navController,
         startDestination = startDestination,
         modifier = modifier,
+        // Old screen leaves before the new one appears, so no ghosted frame.
+        enterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180, delayMillis = 90)) },
+        exitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) },
+        popEnterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180, delayMillis = 90)) },
+        popExitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) },
     ) {
         composable(LynxRoutes.DISCLOSURE) {
             DisclosureScreen(

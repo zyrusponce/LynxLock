@@ -1,5 +1,7 @@
 package com.lynxlock.app.ui.screens
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.Box
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -156,6 +158,18 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Fade so cards do not clip abruptly above the button.
+                .drawBehind {
+                    val fade = 32.dp.toPx()
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(androidx.compose.ui.graphics.Color.Transparent, com.lynxlock.app.ui.theme.ObsidianBlack),
+                            startY = -fade, endY = 0f,
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, -fade),
+                        size = androidx.compose.ui.geometry.Size(size.width, fade),
+                    )
+                }
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp),
@@ -234,6 +248,17 @@ private fun ReviewerCard(
             text = "${reviewer.itemCount} terms · $chunkLabel · ${reviewer.masteredChunkCount} mastered",
             style = LynxText.meta,
         )
+        Spacer(Modifier.height(10.dp))
+        val progress = reviewer.masteredChunkCount.toFloat() / reviewer.chunks.size.coerceAtLeast(1)
+        Box(
+            Modifier.fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(BorderSubtle),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(progress).height(4.dp)
+                    .background(com.lynxlock.app.ui.theme.FocusAmber),
+            )
+        }
         Spacer(Modifier.height(14.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -289,11 +289,19 @@ fun ImportReviewerScreen(
                 .padding(top = 8.dp, bottom = 12.dp),
         ) {
             if (!canSave) {
-                Text(
-                    text = "Add a title and at least one term pair to continue.",
-                    style = LynxText.meta,
+                androidx.compose.foundation.layout.Row(
                     modifier = Modifier.padding(bottom = 8.dp),
-                )
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("Title" to title.isNotBlank(), "1+ pair" to items.isNotEmpty()).forEach { (label, done) ->
+                        com.lynxlock.app.ui.components.LynxPill(
+                            text = (if (done) "✓ " else "○ ") + label,
+                            contentColor = if (done) com.lynxlock.app.ui.theme.FocusAmber else TextSecondary,
+                            containerColor = if (done) com.lynxlock.app.ui.theme.AmberContainer else com.lynxlock.app.ui.theme.SurfaceElevated,
+                            borderColor = null,
+                        )
+                    }
+                }
             }
             LynxPrimaryButton(
                 text = "Save & Setup Lock-In",

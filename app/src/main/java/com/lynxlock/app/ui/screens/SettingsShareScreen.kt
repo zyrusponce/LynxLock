@@ -268,7 +268,7 @@ private fun AccessibilityCard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(text = "Accessibility service", style = LynxText.title)
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = when {
                         ready -> "Enabled in Android settings"
