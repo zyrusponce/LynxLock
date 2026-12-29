@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,7 @@ import com.lynxlock.app.ui.theme.BorderStrong
 import com.lynxlock.app.ui.theme.BorderSubtle
 import com.lynxlock.app.ui.theme.CardShape
 import com.lynxlock.app.ui.theme.ControlShape
+import com.lynxlock.app.ui.theme.CrimsonContainer
 import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.GraphiteSlate
 import com.lynxlock.app.ui.theme.GreenContainer
@@ -90,6 +92,9 @@ import kotlinx.coroutines.delay
 
 private const val BLANK_MARKER = "________"
 private const val CORRECT_FEEDBACK_MS = 900L
+private const val WRONG_FEEDBACK_MS = 1500L
+
+private enum class AnswerFeedback { CORRECT, WRONG }
 
 @Composable
 fun AssessmentScreen(
@@ -119,12 +124,14 @@ fun AssessmentScreen(
     var input by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableStateOf("") }
     var selectedChoice by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableIntStateOf(-1) }
     var showPeekDialog by rememberSaveable { mutableStateOf(false) }
-    var showingCorrect by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) { mutableStateOf(false) }
+    var feedback by rememberSaveable(attempt.peekCount, attempt.isRetest, question.id) {
+        mutableStateOf<AnswerFeedback?>(null)
+    }
     val haptics = LocalHapticFeedback.current
-    val playCorrectChime = rememberCorrectChime()
+    val sounds = rememberAnswerSounds()
 
     val isMultipleChoice = question.mode == QuestionMode.SCENARIO_CHECK
-    val canSubmit = !showingCorrect && if (isMultipleChoice) selectedChoice >= 0 else input.isNotBlank()
+    val canSubmit = feedback == null && if (isMultipleChoice) selectedChoice >= 0 else input.isNotBlank()
     val isLastQuestion = attempt.index + 1 >= attempt.total
 
     fun applyOutcome(outcome: AnswerOutcome) {
@@ -145,24 +152,26 @@ fun AssessmentScreen(
         if (!canSubmit) return
         val raw = input.trim()
         val choice = if (isMultipleChoice) selectedChoice else null
-        if (!QuizEngine.grade(question, raw, choice)) {
-            applyOutcome(onSubmit(raw, choice))
-            return
+        val correct = QuizEngine.grade(question, raw, choice)
+        feedback = if (correct) AnswerFeedback.CORRECT else AnswerFeedback.WRONG
+        if (correct) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            sounds.playCorrect()
+        } else {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            sounds.playWrong()
         }
-        showingCorrect = true
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        playCorrectChime()
     }
 
     // The saved feedback flag survives rotation, so the advance must resume from composition
     // instead of a cancelled coroutine scope.
-    LaunchedEffect(showingCorrect, question.id) {
-        if (!showingCorrect) return@LaunchedEffect
-        delay(CORRECT_FEEDBACK_MS)
+    LaunchedEffect(feedback, question.id) {
+        val current = feedback ?: return@LaunchedEffect
+        delay(if (current == AnswerFeedback.CORRECT) CORRECT_FEEDBACK_MS else WRONG_FEEDBACK_MS)
         val raw = input.trim()
         val choice = if (isMultipleChoice) selectedChoice else null
+        feedback = null
         applyOutcome(onSubmit(raw, choice))
-        showingCorrect = false
     }
 
     Column(
@@ -226,8 +235,8 @@ fun AssessmentScreen(
                             ChoiceRow(
                                 text = choice,
                                 selected = selectedChoice == index,
-                                enabled = !showingCorrect,
-                                onClick = { if (!showingCorrect) selectedChoice = index },
+                                enabled = feedback == null,
+                                onClick = { if (feedback == null) selectedChoice = index },
                             )
                         }
                     }
@@ -247,7 +256,7 @@ fun AssessmentScreen(
                         },
                         minLines = 3,
                         maxLines = 6,
-                        enabled = !showingCorrect,
+                        enabled = feedback == null,
                         shape = ControlShape,
                         colors = lynxTextFieldColors(),
                         textStyle = LynxText.body,
@@ -267,7 +276,7 @@ fun AssessmentScreen(
                             )
                         },
                         singleLine = true,
-                        enabled = !showingCorrect,
+                        enabled = feedback == null,
                         shape = ControlShape,
                         colors = lynxTextFieldColors(),
                         textStyle = LynxText.body,
@@ -282,8 +291,8 @@ fun AssessmentScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 4.dp),
         ) {
-            if (showingCorrect) {
-                CorrectFeedbackBanner(isLastQuestion = isLastQuestion)
+            if (feedback != null) {
+                AnswerFeedbackBanner(feedback = feedback!!, isLastQuestion = isLastQuestion)
             } else {
                 LynxPrimaryButton(
                     text = "Submit Answer",
@@ -298,7 +307,7 @@ fun AssessmentScreen(
             ) {
                 LynxTextButton(
                     text = "Peek back at notes",
-                    onClick = { if (!showingCorrect) showPeekDialog = true },
+                    onClick = { if (feedback == null) showPeekDialog = true },
                 )
             }
         }
@@ -345,36 +354,43 @@ fun AssessmentScreen(
 }
 
 @Composable
-private fun CorrectFeedbackBanner(isLastQuestion: Boolean) {
+private fun AnswerFeedbackBanner(feedback: AnswerFeedback, isLastQuestion: Boolean) {
+    val correct = feedback == AnswerFeedback.CORRECT
+    val accent = if (correct) SignalGreen else SignalCrimson
+    val container = if (correct) GreenContainer else CrimsonContainer
+    val label = when {
+        correct && isLastQuestion -> "Correct — finishing assessment"
+        correct -> "Correct — next item"
+        isLastQuestion -> "Not quite — finishing assessment"
+        else -> "Not quite — next item"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
             .clip(ControlShape)
-            .background(GreenContainer)
-            .border(1.dp, SignalGreen, ControlShape)
+            .background(container)
+            .border(1.dp, accent, ControlShape)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.CheckCircle,
+            imageVector = if (correct) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
             contentDescription = null,
-            tint = SignalGreen,
+            tint = accent,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = if (isLastQuestion) "Correct — finishing assessment" else "Correct — next item",
-            style = LynxText.label,
-            color = SignalGreen,
-        )
+        Text(text = label, style = LynxText.label, color = accent)
     }
 }
 
+private class AnswerSounds(val playCorrect: () -> Unit, val playWrong: () -> Unit)
+
 @Composable
-private fun rememberCorrectChime(): () -> Unit {
+private fun rememberAnswerSounds(): AnswerSounds {
     val context = LocalContext.current
     val soundPool = remember {
         SoundPool.Builder()
@@ -387,19 +403,23 @@ private fun rememberCorrectChime(): () -> Unit {
             )
             .build()
     }
-    var soundId by remember { mutableIntStateOf(0) }
+    val correctId = remember(soundPool) { soundPool.load(context, R.raw.answer_correct, 1) }
+    val wrongId = remember(soundPool) { soundPool.load(context, R.raw.answer_wrong, 1) }
+    var loadedIds by remember { mutableStateOf(emptySet<Int>()) }
     DisposableEffect(soundPool) {
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) soundId = sampleId
+            if (status == 0) loadedIds = loadedIds + sampleId
         }
-        soundPool.load(context, R.raw.answer_correct, 1)
         onDispose {
             soundPool.setOnLoadCompleteListener(null)
             soundPool.release()
         }
     }
-    return remember(soundPool) {
-        { if (soundId != 0) soundPool.play(soundId, 1f, 1f, 1, 0, 1f) }
+    return remember(soundPool, correctId, wrongId) {
+        AnswerSounds(
+            playCorrect = { if (correctId in loadedIds) soundPool.play(correctId, 1f, 1f, 1, 0, 1f) },
+            playWrong = { if (wrongId in loadedIds) soundPool.play(wrongId, 1f, 1f, 1, 0, 1f) },
+        )
     }
 }
 
