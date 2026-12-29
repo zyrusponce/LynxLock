@@ -92,7 +92,7 @@ import kotlinx.coroutines.delay
 
 private const val BLANK_MARKER = "________"
 private const val CORRECT_FEEDBACK_MS = 900L
-private const val WRONG_FEEDBACK_MS = 1500L
+private const val WRONG_FEEDBACK_MS = 2500L
 
 private enum class AnswerFeedback { CORRECT, WRONG }
 
@@ -291,8 +291,13 @@ fun AssessmentScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 4.dp),
         ) {
-            if (feedback != null) {
-                AnswerFeedbackBanner(feedback = feedback!!, isLastQuestion = isLastQuestion)
+            val currentFeedback = feedback
+            if (currentFeedback != null) {
+                AnswerFeedbackBanner(
+                    feedback = currentFeedback,
+                    isLastQuestion = isLastQuestion,
+                    correctAnswer = question.expectedAnswer,
+                )
             } else {
                 LynxPrimaryButton(
                     text = "Submit Answer",
@@ -354,7 +359,11 @@ fun AssessmentScreen(
 }
 
 @Composable
-private fun AnswerFeedbackBanner(feedback: AnswerFeedback, isLastQuestion: Boolean) {
+private fun AnswerFeedbackBanner(
+    feedback: AnswerFeedback,
+    isLastQuestion: Boolean,
+    correctAnswer: String,
+) {
     val correct = feedback == AnswerFeedback.CORRECT
     val accent = if (correct) SignalGreen else SignalCrimson
     val container = if (correct) GreenContainer else CrimsonContainer
@@ -364,26 +373,36 @@ private fun AnswerFeedbackBanner(feedback: AnswerFeedback, isLastQuestion: Boole
         isLastQuestion -> "Not quite — finishing assessment"
         else -> "Not quite — next item"
     }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(ControlShape)
             .background(container)
             .border(1.dp, accent, ControlShape)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Icon(
-            imageVector = if (correct) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(text = label, style = LynxText.label, color = accent)
+        Row(
+            modifier = if (correct) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = if (correct) Arrangement.Center else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (correct) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(text = label, style = LynxText.label, color = accent)
+        }
+        if (!correct) {
+            Spacer(Modifier.height(8.dp))
+            Text(text = "Correct answer", style = LynxText.meta, color = TextSecondary)
+            Spacer(Modifier.height(2.dp))
+            Text(text = correctAnswer, style = LynxText.body, color = WarmIvory)
+        }
     }
 }
 
