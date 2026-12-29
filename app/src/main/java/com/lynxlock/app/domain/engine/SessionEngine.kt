@@ -8,7 +8,10 @@ import com.lynxlock.app.data.repository.ReviewerRepository
 import com.lynxlock.app.data.repository.SessionRepository
 import com.lynxlock.app.service.LockTimerForegroundService
 import com.lynxlock.app.service.LockTimerState
+import com.lynxlock.app.ui.model.Chunk
 import com.lynxlock.app.ui.model.LynxEyesState
+import com.lynxlock.app.ui.model.Reviewer
+import com.lynxlock.app.ui.model.SessionOutcome
 import com.lynxlock.app.ui.model.StrictnessMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,7 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class SessionPhase { IDLE, STUDYING, ASSESSMENT, MINI_RELOCK, UNLOCKED }
+enum class SessionPhase { IDLE, STUDYING, ASSESSMENT, MINI_RELOCK, MASTERED_LOCKED, UNLOCKED }
 
 /**
  * Immutable snapshot of the lock state for the UI and the accessibility service.
@@ -38,11 +41,7 @@ data class ActiveLockSnapshot(
     val blockSettingsDuringDeepFocus: Boolean = false,
 ) {
     val isBlockingActive: Boolean
-        get() = when (phase) {
-            SessionPhase.ASSESSMENT, SessionPhase.MINI_RELOCK -> true
-            SessionPhase.STUDYING -> mode != StrictnessMode.NORMAL
-            SessionPhase.IDLE, SessionPhase.UNLOCKED -> false
-        }
+        get() = LockGuards.isBlockingActive(mode, phase)
 }
 
 fun PersistedLockState.toSnapshot(nowElapsedMs: Long = SystemClock.elapsedRealtime()): ActiveLockSnapshot {
@@ -74,8 +73,37 @@ private fun PersistedLockState.eyeStateFor(): LynxEyesState = when (phase) {
     }
     SessionPhase.ASSESSMENT -> LynxEyesState.DEEP_FOCUS
     SessionPhase.MINI_RELOCK -> LynxEyesState.INTERCEPT
+    SessionPhase.MASTERED_LOCKED -> LynxEyesState.DEEP_FOCUS
     SessionPhase.UNLOCKED -> LynxEyesState.UNLOCKED
 }
+
+/**
+ * Rebuilds the pass result saved with a Deep Focus lock that kept running after a pass,
+ * so a restart returns to the complete screen. Returns null for every other phase.
+ */
+fun PersistedLockState.restoredOutcome(reviewer: Reviewer, chunk: Chunk): SessionOutcome? {
+    if (phase != SessionPhase.MASTERED_LOCKED) return null
+    return SessionOutcome(
+        masteredCount = chunk.items.size,
+        totalCount = chunk.items.size,
+        firstAttemptCorrect = masteredFirstAttemptCorrect,
+        firstAttemptTotal = masteredFirstAttemptTotal,
+        retestCorrect = masteredRetestCorrect,
+        retestTotal = masteredRetestTotal,
+        elapsedSeconds = masteredElapsedSeconds,
+        reviewerId = reviewer.id,
+        chunkIndex = chunk.index,
+        nextChunkId = reviewer.chunks.getOrNull(chunk.index + 1)?.id,
+    )
+}
+
+private fun PersistedLockState.withMasteredOutcomeCleared(): PersistedLockState = copy(
+    masteredFirstAttemptCorrect = 0,
+    masteredFirstAttemptTotal = 0,
+    masteredRetestCorrect = 0,
+    masteredRetestTotal = 0,
+    masteredElapsedSeconds = 0L,
+)
 
 /**
  * The lock and grading state machine. Every transition is persisted to DataStore before the
@@ -106,15 +134,15 @@ class SessionEngine(
     suspend fun startStudy(
         chunkId: Long,
         mode: StrictnessMode,
-        timeoutMinutes: Int,
+        lockMinutes: Int,
         blocklistPackages: Set<String>,
     ) {
         transitionMutex.withLock {
             val now = elapsedClock()
-            val durationMs = if (mode == StrictnessMode.TIMEOUT) {
-                timeoutMinutes.coerceAtLeast(1) * 60_000L
-            } else {
+            val durationMs = if (mode == StrictnessMode.NORMAL) {
                 0L
+            } else {
+                lockMinutes.coerceAtLeast(1) * 60_000L
             }
             val next = lockStateStore.update { current ->
                 current.copy(
@@ -125,17 +153,30 @@ class SessionEngine(
                     lockStartElapsedMs = now,
                     lockDurationMs = durationMs,
                     relockMissedItemIds = emptyList(),
+                    relockEndElapsedMs = 0L,
                     sessionStartedAtElapsedMs = now,
-                )
+                ).withMasteredOutcomeCleared()
             }
             syncService(next)
         }
     }
 
-    /** NORMAL study can exit freely; ending the session clears every active lock field. */
-    suspend fun endSession() {
-        transitionMutex.withLock {
+    /**
+     * Normal and Time Out sessions can end freely. An active Deep Focus timer refuses early
+     * exit and returns false; ending the session clears every active lock field.
+     */
+    suspend fun endSession(): Boolean {
+        return transitionMutex.withLock {
+            var ended = false
             val next = lockStateStore.update { current ->
+                val deadline = LockGuards.deadlineElapsedMs(
+                    current.lockStartElapsedMs,
+                    current.lockDurationMs,
+                )
+                if (!LockGuards.canExitSession(current.mode, deadline, elapsedClock())) {
+                    return@update current
+                }
+                ended = true
                 current.copy(
                     phase = SessionPhase.IDLE,
                     mode = StrictnessMode.NORMAL,
@@ -143,10 +184,12 @@ class SessionEngine(
                     lockStartElapsedMs = 0L,
                     lockDurationMs = 0L,
                     relockMissedItemIds = emptyList(),
+                    relockEndElapsedMs = 0L,
                     sessionStartedAtElapsedMs = 0L,
-                )
+                ).withMasteredOutcomeCleared()
             }
-            syncService(next)
+            if (ended) syncService(next)
+            ended
         }
     }
 
@@ -156,11 +199,13 @@ class SessionEngine(
             val next = lockStateStore.update { current ->
                 if (current.phase == SessionPhase.STUDYING || current.phase == SessionPhase.MINI_RELOCK) {
                     changed = true
+                    val keepTimer = current.mode != StrictnessMode.NORMAL
                     current.copy(
                         phase = SessionPhase.ASSESSMENT,
-                        lockStartElapsedMs = elapsedClock(),
-                        lockDurationMs = 0L,
+                        lockStartElapsedMs = if (keepTimer) current.lockStartElapsedMs else elapsedClock(),
+                        lockDurationMs = if (keepTimer) current.lockDurationMs else 0L,
                         relockMissedItemIds = emptyList(),
+                        relockEndElapsedMs = 0L,
                     )
                 } else {
                     current
@@ -171,26 +216,30 @@ class SessionEngine(
     }
 
     /**
-     * TIMEOUT timer reached 00:00 while studying: move to ASSESSMENT automatically.
-     * Apps stay blocked until the assessment is passed.
+     * Timed lock (Time Out or Deep Focus) reached 00:00 in any active phase: release the lock
+     * and end the session. An active Deep Focus session cannot be ended before this point.
      */
-    suspend fun onTimeoutElapsed(): Boolean {
+    suspend fun onLockTimerElapsed(): Boolean {
         return transitionMutex.withLock {
             var transitioned = false
             val now = elapsedClock()
             val next = lockStateStore.update { current ->
-                val deadline = current.lockStartElapsedMs + current.lockDurationMs
-                if (current.phase == SessionPhase.STUDYING &&
-                    current.mode == StrictnessMode.TIMEOUT &&
-                    now >= deadline
+                if (LockGuards.hasTimedLockElapsed(
+                        mode = current.mode,
+                        phase = current.phase,
+                        lockStartElapsedMs = current.lockStartElapsedMs,
+                        lockDurationMs = current.lockDurationMs,
+                        nowElapsedMs = now,
+                    )
                 ) {
                     transitioned = true
                     current.copy(
-                        phase = SessionPhase.ASSESSMENT,
-                        lockStartElapsedMs = now,
+                        phase = SessionPhase.UNLOCKED,
+                        lockStartElapsedMs = 0L,
                         lockDurationMs = 0L,
                         relockMissedItemIds = emptyList(),
-                    )
+                        relockEndElapsedMs = 0L,
+                    ).withMasteredOutcomeCleared()
                 } else {
                     current
                 }
@@ -231,9 +280,8 @@ class SessionEngine(
                 current.copy(
                     phase = SessionPhase.MINI_RELOCK,
                     activeChunkId = chunkId,
-                    lockStartElapsedMs = nowElapsed,
-                    lockDurationMs = RELOCK_DURATION_MS,
                     relockMissedItemIds = missedItemIds,
+                    relockEndElapsedMs = nowElapsed + RELOCK_DURATION_MS,
                 )
             }
             syncService(next)
@@ -245,6 +293,11 @@ class SessionEngine(
         mode: StrictnessMode,
         sessionStartedAtElapsedMs: Long,
         scorePercent: Int,
+        firstAttemptCorrect: Int,
+        firstAttemptTotal: Int,
+        retestCorrect: Int,
+        retestTotal: Int,
+        elapsedSeconds: Long,
     ) {
         transitionMutex.withLock {
             val nowElapsed = elapsedClock()
@@ -262,12 +315,35 @@ class SessionEngine(
                 usedEmergencyPass = false,
             )
             val next = lockStateStore.update { current ->
-                current.copy(
-                    phase = SessionPhase.UNLOCKED,
-                    lockStartElapsedMs = 0L,
-                    lockDurationMs = 0L,
-                    relockMissedItemIds = emptyList(),
+                val keepLock = LockGuards.shouldKeepLockAfterPass(
+                    mode = current.mode,
+                    lockStartElapsedMs = current.lockStartElapsedMs,
+                    lockDurationMs = current.lockDurationMs,
+                    nowElapsedMs = nowElapsed,
                 )
+                if (keepLock) {
+                    // Deep Focus stays locked until its timer ends even after passing. The
+                    // MASTERED_LOCKED phase and the score fields let a restart show the
+                    // complete screen instead of the study screen.
+                    current.copy(
+                        phase = SessionPhase.MASTERED_LOCKED,
+                        relockMissedItemIds = emptyList(),
+                        relockEndElapsedMs = 0L,
+                        masteredFirstAttemptCorrect = firstAttemptCorrect,
+                        masteredFirstAttemptTotal = firstAttemptTotal,
+                        masteredRetestCorrect = retestCorrect,
+                        masteredRetestTotal = retestTotal,
+                        masteredElapsedSeconds = elapsedSeconds,
+                    )
+                } else {
+                    current.copy(
+                        phase = SessionPhase.UNLOCKED,
+                        lockStartElapsedMs = 0L,
+                        lockDurationMs = 0L,
+                        relockMissedItemIds = emptyList(),
+                        relockEndElapsedMs = 0L,
+                    ).withMasteredOutcomeCleared()
+                }
             }
             syncService(next)
         }
@@ -307,7 +383,8 @@ class SessionEngine(
                         lockStartElapsedMs = 0L,
                         lockDurationMs = 0L,
                         relockMissedItemIds = emptyList(),
-                    )
+                        relockEndElapsedMs = 0L,
+                    ).withMasteredOutcomeCleared()
                 }
                 syncService(next)
             }
@@ -333,29 +410,17 @@ class SessionEngine(
             return
         }
         lockTimerState.active.value = true
-        when {
-            state.phase == SessionPhase.STUDYING && state.mode == StrictnessMode.TIMEOUT ->
-                LockTimerForegroundService.start(
-                    context = context,
-                    mode = state.mode,
-                    phase = state.phase,
-                    deadlineElapsedMs = state.lockStartElapsedMs + state.lockDurationMs,
-                )
-            state.phase == SessionPhase.MINI_RELOCK ->
-                LockTimerForegroundService.start(
-                    context = context,
-                    mode = state.mode,
-                    phase = state.phase,
-                    deadlineElapsedMs = state.lockStartElapsedMs + state.lockDurationMs,
-                )
-            else ->
-                LockTimerForegroundService.start(
-                    context = context,
-                    mode = state.mode,
-                    phase = state.phase,
-                    deadlineElapsedMs = null,
-                )
+        val deadline = if (state.lockDurationMs > 0L && state.lockStartElapsedMs > 0L) {
+            state.lockStartElapsedMs + state.lockDurationMs
+        } else {
+            null
         }
+        LockTimerForegroundService.start(
+            context = context,
+            mode = state.mode,
+            phase = state.phase,
+            deadlineElapsedMs = deadline,
+        )
     }
 
     companion object {

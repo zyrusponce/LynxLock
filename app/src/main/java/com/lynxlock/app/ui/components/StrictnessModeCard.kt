@@ -29,6 +29,7 @@ import com.lynxlock.app.ui.theme.CardShape
 import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.GraphiteSlate
 import com.lynxlock.app.ui.theme.LynxText
+import com.lynxlock.app.ui.theme.TextSecondary
 import com.lynxlock.app.ui.theme.WarmIvory
 
 private val StrictnessMode.eyesState: LynxEyesState
@@ -73,8 +74,12 @@ fun StrictnessModeCard(
                     style = LynxText.title,
                     color = if (selected) FocusAmber else WarmIvory,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(text = mode.consequence, style = LynxText.meta)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = mode.description,
+                    style = LynxText.meta,
+                    color = if (selected) WarmIvory else TextSecondary,
+                )
             }
             Spacer(Modifier.width(12.dp))
             LynxRadioMark(selected = selected)

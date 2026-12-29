@@ -1,5 +1,8 @@
 package com.lynxlock.app.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,9 +20,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,13 +40,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lynxlock.app.data.ReviewerParser
+import com.lynxlock.app.data.importer.DocumentImportRules
+import com.lynxlock.app.data.importer.ImportProgress
 import com.lynxlock.app.ui.components.LynxChoiceChip
 import com.lynxlock.app.ui.components.LynxPrimaryButton
+import com.lynxlock.app.ui.components.LynxProgressBar
+import com.lynxlock.app.ui.components.LynxSecondaryButton
 import com.lynxlock.app.ui.components.LynxSegmentedTabs
+import com.lynxlock.app.ui.components.LynxTextButton
 import com.lynxlock.app.ui.components.LynxTopBar
 import com.lynxlock.app.ui.components.lynxTextFieldColors
 import com.lynxlock.app.ui.model.CHUNK_SIZE_OPTIONS
 import com.lynxlock.app.ui.model.Chunk
+import com.lynxlock.app.ui.state.MainUiState
 import com.lynxlock.app.ui.theme.BorderSubtle
 import com.lynxlock.app.ui.theme.CardShape
 import com.lynxlock.app.ui.theme.ControlShape
@@ -53,20 +66,65 @@ import java.util.Locale
 
 private const val PREVIEW_ID = "__preview__"
 
+private val IMPORT_PICKER_MIME_TYPES = arrayOf(
+    DocumentImportRules.MIME_PDF,
+    DocumentImportRules.MIME_DOCX,
+    DocumentImportRules.MIME_PPTX,
+    DocumentImportRules.MIME_JPEG,
+    DocumentImportRules.MIME_PNG,
+    DocumentImportRules.MIME_WEBP,
+    DocumentImportRules.MIME_LEGACY_DOC,
+    DocumentImportRules.MIME_LEGACY_PPT,
+)
+
 @Composable
 fun ImportReviewerScreen(
+    state: MainUiState,
     onBack: () -> Unit,
     onSaveReviewer: (title: String, rawText: String, chunkSize: Int) -> String?,
     onOpenSetup: (reviewerId: String) -> Unit,
+    onImportFile: (Uri) -> Unit,
+    onCancelImport: () -> Unit,
+    onConsumeImportedDocument: () -> Unit,
+    onClearImportError: () -> Unit,
+    notify: (String) -> Unit,
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var rawText by rememberSaveable { mutableStateOf("") }
     var chunkSize by rememberSaveable { mutableIntStateOf(7) }
     var previewTab by rememberSaveable { mutableIntStateOf(0) }
 
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportFile(uri)
+    }
+    val importInProgress = state.importProgress != ImportProgress.Idle
+    val importedDocument = state.importedDocument
+    LaunchedEffect(importedDocument) {
+        if (importedDocument != null) {
+            rawText = importedDocument.text
+            if (title.isBlank()) title = importedDocument.suggestedTitle
+            val pages = if (importedDocument.pageCount == 1) "1 page" else "${importedDocument.pageCount} pages"
+            notify(
+                if (importedDocument.usedOcr) {
+                    "Read $pages with on-device OCR. Check the text for typos before saving."
+                } else {
+                    "Imported $pages. Check the text before saving."
+                }
+            )
+            onConsumeImportedDocument()
+        }
+    }
+    val importError = state.importError
+    LaunchedEffect(importError) {
+        if (importError != null) {
+            notify(importError)
+            onClearImportError()
+        }
+    }
+
     val items = remember(rawText) { ReviewerParser.parseItems(rawText, PREVIEW_ID) }
     val chunks = remember(items, chunkSize) { ReviewerParser.chunkItems(PREVIEW_ID, items, chunkSize) }
-    val canSave = title.isNotBlank() && items.isNotEmpty()
+    val canSave = !importInProgress && title.isNotBlank() && items.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -105,6 +163,28 @@ fun ImportReviewerScreen(
                 colors = lynxTextFieldColors(),
                 textStyle = LynxText.body,
             )
+            Spacer(Modifier.height(12.dp))
+            LynxSecondaryButton(
+                text = if (importInProgress) "Importing file…" else "Import from file",
+                onClick = { if (!importInProgress) launcher.launch(IMPORT_PICKER_MIME_TYPES) },
+                enabled = !importInProgress,
+                leadingIcon = Icons.Rounded.FileOpen,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "PDF, DOCX, PPTX, JPG, PNG, or WebP. Files stay on this phone.",
+                style = LynxText.meta,
+            )
+            val progressLabel = state.importProgress.label()
+            if (progressLabel != null) {
+                Spacer(Modifier.height(10.dp))
+                ImportProgressRow(
+                    label = progressLabel,
+                    progress = state.importProgress,
+                    onCancel = onCancelImport,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = rawText,
@@ -223,6 +303,58 @@ fun ImportReviewerScreen(
                 },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private fun ImportProgress.label(): String? = when (this) {
+    ImportProgress.Idle -> null
+    is ImportProgress.ReadingFile -> "Reading file…"
+    is ImportProgress.ScanningPage -> "Scanning page $page of $totalPages…"
+    ImportProgress.CleaningText -> "Cleaning text…"
+}
+
+@Composable
+private fun ImportProgressRow(
+    label: String,
+    progress: ImportProgress,
+    onCancel: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ControlShape)
+            .background(GraphiteSlate)
+            .border(1.dp, BorderSubtle, ControlShape)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = LynxText.meta,
+                color = WarmIvory,
+                modifier = Modifier.weight(1f),
+            )
+            LynxTextButton(text = "Cancel", onClick = onCancel)
+        }
+        val fraction = when (progress) {
+            is ImportProgress.ScanningPage -> if (progress.totalPages > 0) {
+                progress.page.toFloat() / progress.totalPages
+            } else {
+                null
+            }
+            else -> null
+        }
+        if (fraction != null) {
+            LynxProgressBar(progress = fraction)
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = FocusAmber,
+                trackColor = BorderSubtle,
             )
         }
     }

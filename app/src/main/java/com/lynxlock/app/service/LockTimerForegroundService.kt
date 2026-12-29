@@ -45,7 +45,7 @@ class LockTimerState {
 }
 
 /**
- * Drives TIMEOUT, 60-second MINI_RELOCK, and lock notifications with
+ * Drives the Time Out and Deep Focus timers plus lock notifications with
  * SystemClock.elapsedRealtime(), so changing the wall clock cannot skip a lock.
  */
 class LockTimerForegroundService : Service() {
@@ -95,7 +95,7 @@ class LockTimerForegroundService : Service() {
                 if (config.hasDeadline && remaining <= 0L) {
                     notifySafely(buildNotification(config, 0L))
                     if (config.transitionOnDeadline) {
-                        container.sessionEngine.onTimeoutElapsed()
+                        container.sessionEngine.onLockTimerElapsed()
                     } else if (!doneNotified) {
                         doneNotified = true
                     }
@@ -138,8 +138,10 @@ class LockTimerForegroundService : Service() {
                 transitionOnDeadline = intent.getBooleanExtra(EXTRA_TRANSITION_ON_DEADLINE, false),
             )
         }
-        val hasDeadline = (snapshot.phase == SessionPhase.STUDYING && snapshot.mode == StrictnessMode.TIMEOUT) ||
-            snapshot.phase == SessionPhase.MINI_RELOCK
+        val hasDeadline = snapshot.isBlockingActive &&
+            snapshot.mode != StrictnessMode.NORMAL &&
+            snapshot.lockDurationMs > 0L &&
+            snapshot.lockStartElapsedMs > 0L
         return TimerConfig(
             mode = snapshot.mode,
             label = labelFor(snapshot.phase, snapshot.mode),
@@ -149,7 +151,7 @@ class LockTimerForegroundService : Service() {
                 NO_DEADLINE
             },
             hasDeadline = hasDeadline,
-            transitionOnDeadline = snapshot.phase == SessionPhase.STUDYING && snapshot.mode == StrictnessMode.TIMEOUT,
+            transitionOnDeadline = hasDeadline,
         )
     }
 
@@ -161,10 +163,10 @@ class LockTimerForegroundService : Service() {
         val text = when {
             config.hasDeadline && remainingMs > 0L ->
                 "${config.label} · ${formatMmSs(remainingMs)} left"
-            config.hasDeadline && config.label == MINI_RELOCK_LABEL ->
-                "$MINI_RELOCK_LABEL · Re-test missed items"
+            config.hasDeadline ->
+                "${config.label} · Timer ended"
             else ->
-                "${config.label} · Locked until you pass"
+                "${config.label} · Locked"
         }
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -219,7 +221,6 @@ class LockTimerForegroundService : Service() {
         private const val NO_DEADLINE = -1L
         private const val NOTIFICATION_ID = 4101
         private const val CHANNEL_ID = "lynxlock_lock_timer"
-        private const val MINI_RELOCK_LABEL = "Mini re-lock"
 
         fun start(
             context: Context,
@@ -237,7 +238,7 @@ class LockTimerForegroundService : Service() {
                 }
                 putExtra(
                     EXTRA_TRANSITION_ON_DEADLINE,
-                    phase == SessionPhase.STUDYING && mode == StrictnessMode.TIMEOUT,
+                    deadlineElapsedMs != null && deadlineElapsedMs > 0L && mode != StrictnessMode.NORMAL,
                 )
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
@@ -264,12 +265,8 @@ class LockTimerForegroundService : Service() {
             manager.createNotificationChannel(channel)
         }
 
-        private fun labelFor(phase: SessionPhase, mode: StrictnessMode): String = when (phase) {
-            SessionPhase.STUDYING -> mode.title
-            SessionPhase.ASSESSMENT -> "Assessment"
-            SessionPhase.MINI_RELOCK -> MINI_RELOCK_LABEL
-            SessionPhase.IDLE, SessionPhase.UNLOCKED -> mode.title
-        }
+        @Suppress("UNUSED_PARAMETER")
+        private fun labelFor(phase: SessionPhase, mode: StrictnessMode): String = mode.title
 
         private fun formatMmSs(millis: Long): String {
             val totalSeconds = (millis.coerceAtLeast(0L) + 999L) / 1000L

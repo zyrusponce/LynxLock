@@ -6,7 +6,7 @@ Built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and kotlinx.ser
 
 ## Features
 
-- Three lock-in modes: Normal (free exit during study, blocks at assessment), Timeout (locked switch with a 15–30 minute timer, then moves to the assessment), and Deep Focus (locked until you pass).
+- Three modes: Normal Mode (no locks or blocked apps), Time Out Mode (timed cooldown lock, 15 minutes to overnight, unlocks at 00:00 and can be ended early), and Deep Focus Mode (strict timed lock with no early exit, snooze, or bypass until the timer finishes).
 - Three question types: define from memory, fill in the blank, and scenario check. Passing needs 80% or higher with exact-count math.
 - A failed attempt starts a 60-second monotonic mini re-lock with the missed items, then re-tests only those items.
 - One Emergency Pass per rolling 7 days, guarded by a 60-second wait and a typed 20-word reason.

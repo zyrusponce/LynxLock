@@ -1,5 +1,6 @@
 package com.lynxlock.app.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,18 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.lynxlock.app.domain.engine.LockGuards
 import com.lynxlock.app.ui.components.LockedSwitchPill
 import com.lynxlock.app.ui.components.LynxEyes
 import com.lynxlock.app.ui.components.LynxIconButton
-import com.lynxlock.app.ui.components.LynxPill
 import com.lynxlock.app.ui.components.LynxPrimaryButton
 import com.lynxlock.app.ui.components.LynxProgressBar
 import com.lynxlock.app.ui.components.MissingSessionScreen
@@ -40,7 +39,6 @@ import com.lynxlock.app.ui.model.LynxEyesState
 import com.lynxlock.app.ui.model.StrictnessMode
 import com.lynxlock.app.ui.model.StudySession
 import com.lynxlock.app.ui.state.MainUiState
-import com.lynxlock.app.ui.theme.AmberContainer
 import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.LynxText
 import com.lynxlock.app.ui.theme.ObsidianBlack
@@ -63,22 +61,14 @@ fun ActiveStudyScreen(
         return
     }
 
-    // Back is free only in Normal mode. Timeout and Deep Focus stay locked until passed.
+    // Normal and Time Out can end early. Deep Focus stays locked until the timer reaches 00:00.
     BackHandler {
-        when (session.mode) {
-            StrictnessMode.NORMAL -> onExit()
-            StrictnessMode.TIMEOUT -> notify("Switch locked until timer ends")
-            StrictnessMode.DEEP_FOCUS -> notify("Pass the assessment to unlock")
-        }
-    }
-
-    // Timeout reaching 00:00 automatically moves into the closed-book assessment.
-    val timeoutEndsAt = session.timeoutEndsAtElapsed
-    if (session.mode == StrictnessMode.TIMEOUT && timeoutEndsAt != null) {
-        val timeoutRemaining by rememberMonotonicRemaining(timeoutEndsAt)
-        LaunchedEffect(timeoutRemaining <= 0L) {
-            if (timeoutRemaining <= 0L) onStartAssessment()
-        }
+        val canExit = LockGuards.canExitSession(
+            mode = session.mode,
+            lockEndsAtElapsedMs = session.lockEndsAtElapsed,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
+        if (canExit) onExit() else notify(NOT_DEEP_FOCUS_EXIT)
     }
 
     val reviewer = state.reviewerById(session.reviewerId)
@@ -107,7 +97,11 @@ fun ActiveStudyScreen(
             item(key = "study-intro") {
                 Column {
                     Text(
-                        text = "Test these $itemCount terms to unlock",
+                        text = if (session.mode == StrictnessMode.NORMAL) {
+                            "Test these $itemCount terms to finish"
+                        } else {
+                            "Study these $itemCount terms"
+                        },
                         style = LynxText.headline,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -158,8 +152,8 @@ private fun StudyHeader(
                 )
                 Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(text = "Normal mode", style = LynxText.title)
-                    Text(text = "Free exit until the assessment starts", style = LynxText.meta)
+                    Text(text = session.mode.title, style = LynxText.title)
+                    Text(text = "No apps blocked · exit any time", style = LynxText.meta)
                 }
                 Spacer(Modifier.width(8.dp))
                 LynxEyes(
@@ -171,103 +165,88 @@ private fun StudyHeader(
             }
         }
 
-        StrictnessMode.TIMEOUT -> TimeoutHeader(
+        StrictnessMode.TIMEOUT -> TimedLockHeader(
             session = session,
+            strict = false,
+            onExit = onExit,
             onLockedTap = onLockedTap,
         )
 
-        StrictnessMode.DEEP_FOCUS -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LynxEyes(
-                    state = LynxEyesState.DEEP_FOCUS,
-                    modifier = Modifier
-                        .width(46.dp)
-                        .height(21.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    LynxPill(
-                        text = "Locked",
-                        contentColor = FocusAmber,
-                        containerColor = AmberContainer,
-                        borderColor = null,
-                        leadingIcon = Icons.Rounded.Lock,
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = "Deep Focus · apps blocked until 80%+",
-                        style = LynxText.meta,
-                        maxLines = 1,
-                    )
-                }
-                LockedSwitchPill(
-                    locked = true,
-                    onTap = { onLockedTap("Pass the assessment to unlock") },
-                    contentDescription = "Switch locked on. Pass the assessment to unlock.",
-                )
-            }
-        }
+        StrictnessMode.DEEP_FOCUS -> TimedLockHeader(
+            session = session,
+            strict = true,
+            onExit = onExit,
+            onLockedTap = onLockedTap,
+        )
     }
 }
 
+private const val NOT_DEEP_FOCUS_EXIT = "Deep Focus stays locked until the timer ends."
+
 @Composable
-private fun TimeoutHeader(
+private fun TimedLockHeader(
     session: StudySession,
+    strict: Boolean,
+    onExit: () -> Unit,
     onLockedTap: (String) -> Unit,
 ) {
-    val endAt = session.timeoutEndsAtElapsed ?: 0L
-    val totalMs = session.timeoutMinutes * 60_000L
+    val endAt = session.lockEndsAtElapsed ?: 0L
+    val totalMs = session.lockMinutes * 60_000L
     val remaining by rememberMonotonicRemaining(endAt)
     val expired = remaining <= 0L
+    val caption = when {
+        expired -> "Timer ended. Unlocking apps…"
+        strict -> "Locked until 00:00. No exit, snooze, or bypass."
+        else -> "Apps unlock at 00:00. You can end early."
+    }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Timeout", style = LynxText.meta)
-                Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LynxEyes(
+                state = if (strict) LynxEyesState.DEEP_FOCUS else LynxEyesState.TIMEOUT,
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(text = session.mode.title, style = LynxText.title, maxLines = 1)
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (expired) "00:00 · Starting assessment" else "${formatCountdown(remaining)} left",
+                    text = if (expired) "00:00" else "${formatCountdown(remaining)} left",
                     style = LynxText.timerCompact,
                     color = FocusAmber,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            LynxProgressBar(
-                progress = if (totalMs > 0L) remaining.toFloat() / totalMs.toFloat() else 0f,
-                color = FocusAmber,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (expired) {
-                    "Timer ended. Moving to the closed-book assessment."
-                } else {
-                    "Apps stay blocked while the timer runs."
-                },
-                style = LynxText.meta,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        LockedSwitchPill(
-            locked = true,
-            onTap = {
-                if (expired) onLockedTap("Pass the assessment to unlock") else onLockedTap("Switch locked until timer ends")
-            },
-            contentDescription = if (expired) {
-                "Switch locked on. Moving to the closed-book assessment."
+            Spacer(Modifier.width(8.dp))
+            if (strict) {
+                LockedSwitchPill(
+                    locked = true,
+                    onTap = { onLockedTap(NOT_DEEP_FOCUS_EXIT) },
+                    contentDescription = "Switch locked on. Deep Focus stays locked until the timer ends.",
+                )
             } else {
-                "Switch locked on. Tap for details."
-            },
+                LynxIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "End time out",
+                    onClick = onExit,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LynxProgressBar(
+            progress = if (totalMs > 0L) remaining.toFloat() / totalMs.toFloat() else 0f,
+            color = FocusAmber,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = caption,
+            style = LynxText.meta,
+            maxLines = 1,
         )
     }
 }

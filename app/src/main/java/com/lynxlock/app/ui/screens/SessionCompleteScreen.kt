@@ -1,5 +1,6 @@
 package com.lynxlock.app.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,20 +16,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lynxlock.app.domain.engine.LockGuards
 import com.lynxlock.app.ui.components.LynxEyes
 import com.lynxlock.app.ui.components.LynxPill
 import com.lynxlock.app.ui.components.LynxPrimaryButton
 import com.lynxlock.app.ui.components.LynxSecondaryButton
 import com.lynxlock.app.ui.components.MissingSessionScreen
+import com.lynxlock.app.ui.components.formatCountdown
 import com.lynxlock.app.ui.components.formatElapsed
+import com.lynxlock.app.ui.components.rememberMonotonicRemaining
 import com.lynxlock.app.ui.model.LynxEyesState
 import com.lynxlock.app.ui.state.MainUiState
 import com.lynxlock.app.ui.theme.AmberContainer
@@ -56,7 +62,17 @@ fun SessionCompleteScreen(
         return
     }
 
-    BackHandler(onBack = onBackToHome)
+    val lockEndsAt = session.lockEndsAtElapsed
+    val lockedRemaining by rememberMonotonicRemaining(lockEndsAt ?: 0L)
+    val stillLocked = !LockGuards.canExitSession(
+        mode = session.mode,
+        lockEndsAtElapsedMs = lockEndsAt,
+        nowElapsedMs = SystemClock.elapsedRealtime(),
+    )
+
+    BackHandler {
+        if (!stillLocked) onBackToHome()
+    }
 
     val numericPillStyle = LynxText.counter.copy(fontSize = 12.sp, lineHeight = 16.sp)
 
@@ -71,14 +87,18 @@ fun SessionCompleteScreen(
     ) {
         Spacer(Modifier.weight(1f))
         LynxEyes(
-            state = LynxEyesState.UNLOCKED,
+            state = if (stillLocked) LynxEyesState.DEEP_FOCUS else LynxEyesState.UNLOCKED,
             modifier = Modifier
                 .width(160.dp)
                 .height(68.dp),
         )
         Spacer(Modifier.height(24.dp))
         Text(
-            text = "${outcome.masteredCount}/${outcome.totalCount} mastered. Lock-in complete.",
+            text = if (stillLocked) {
+                "${outcome.masteredCount}/${outcome.totalCount} mastered. Deep Focus continues."
+            } else {
+                "${outcome.masteredCount}/${outcome.totalCount} mastered. Lock-in complete."
+            },
             style = LynxText.headline,
             textAlign = TextAlign.Center,
         )
@@ -118,37 +138,56 @@ fun SessionCompleteScreen(
             )
         }
         Spacer(Modifier.height(16.dp))
-        LynxPill(
-            text = "Apps unlocked",
-            contentColor = FocusAmber,
-            containerColor = AmberContainer,
-            borderColor = FocusAmber,
-            leadingIcon = Icons.Rounded.LockOpen,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Phone and SMS were never blocked.",
-            style = LynxText.meta,
-            textAlign = TextAlign.Center,
-        )
+        if (stillLocked) {
+            LynxPill(
+                text = "Deep Focus · ${formatCountdown(lockedRemaining)} left",
+                contentColor = FocusAmber,
+                containerColor = AmberContainer,
+                borderColor = FocusAmber,
+                leadingIcon = Icons.Rounded.Lock,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Apps stay locked until the timer reaches 00:00. You can leave after that.",
+                style = LynxText.meta,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            LynxPill(
+                text = "Apps unlocked",
+                contentColor = FocusAmber,
+                containerColor = AmberContainer,
+                borderColor = FocusAmber,
+                leadingIcon = Icons.Rounded.LockOpen,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Phone and SMS were never blocked.",
+                style = LynxText.meta,
+                textAlign = TextAlign.Center,
+            )
+        }
         Spacer(Modifier.weight(1f))
 
         if (outcome.nextChunkId != null) {
             LynxPrimaryButton(
                 text = "Next Chunk",
                 onClick = onNextChunk,
+                enabled = !stillLocked,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
             LynxSecondaryButton(
                 text = "Back to Home",
                 onClick = onBackToHome,
+                enabled = !stillLocked,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
             LynxPrimaryButton(
                 text = "Back to Home",
                 onClick = onBackToHome,
+                enabled = !stillLocked,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

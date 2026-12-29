@@ -2,13 +2,29 @@ package com.lynxlock.app.ui.model
 
 enum class LynxEyesState { NORMAL, TIMEOUT, DEEP_FOCUS, INTERCEPT, UNLOCKED }
 
-enum class StrictnessMode(val title: String, val consequence: String) {
-    NORMAL("Normal", "Lock starts at assessment"),
-    TIMEOUT("Timeout", "Switch locked on until timer hits 00:00"),
-    DEEP_FOCUS("Deep Focus", "Only passing 80%+ unlocks"),
+enum class StrictnessMode(val title: String, val description: String) {
+    NORMAL(
+        title = "Normal Mode",
+        description = "Completely open—no locks, blocks, limits, or schedules active. Every app on your phone works as usual.",
+    ),
+    TIMEOUT(
+        title = "Time Out Mode",
+        description = "A temporary cooldown lock. You block distracting apps for a set amount of time (like 15 minutes, 1 hour, or overnight) so you can step away and reset when you catch yourself doomscrolling.",
+    ),
+    DEEP_FOCUS(
+        title = "Deep Focus Mode",
+        description = "The strictest lockdown mode. Blocked apps are completely locked out and you can't easily cancel, snooze, or bypass the session until the timer finishes—built for heavy studying, exams, or urgent work.",
+    ),
 }
 
-val TIMEOUT_DURATION_OPTIONS = listOf(15, 20, 25, 30)
+val LOCK_DURATION_OPTIONS = listOf(15, 30, 60, 480)
+
+/** Short label for a timed lock duration in minutes (8 hours reads as overnight). */
+fun formatLockDuration(minutes: Int): String = when (minutes) {
+    480 -> "Overnight"
+    else -> if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes}m"
+}
+
 val CHUNK_SIZE_OPTIONS = listOf(5, 7, 10)
 const val PASSING_PERCENT = 80
 
@@ -85,7 +101,7 @@ data class SetupDraft(
     val reviewerId: String? = null,
     val chunkId: String? = null,
     val mode: StrictnessMode = StrictnessMode.NORMAL,
-    val timeoutMinutes: Int = 20,
+    val lockMinutes: Int = 30,
     val blockedAppIds: Set<String> = emptySet(),
 )
 
@@ -115,9 +131,10 @@ data class StudySession(
     val chunkIndex: Int,
     val chunk: Chunk,
     val mode: StrictnessMode,
-    val timeoutMinutes: Int,
+    val lockMinutes: Int,
     val startedAtElapsed: Long,
-    val timeoutEndsAtElapsed: Long?,
+    /** Monotonic deadline for Time Out and Deep Focus locks; null in Normal Mode. */
+    val lockEndsAtElapsed: Long?,
     val blockedAppIds: Set<String>,
     val attempt: AssessmentAttempt? = null,
     val relockEndsAtElapsed: Long? = null,

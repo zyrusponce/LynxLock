@@ -10,10 +10,12 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lynxlock.app.domain.engine.LockGuards
 import com.lynxlock.app.domain.engine.SessionPhase
 import com.lynxlock.app.ui.model.StrictnessMode
 import kotlinx.coroutines.flow.Flow
@@ -34,15 +36,17 @@ data class PersistedLockState(
     val bootIdOrRebootGuard: Long = 0L,
     val emergencyPassUsedAtEpochMs: Long? = null,
     val relockMissedItemIds: List<Long> = emptyList(),
+    val relockEndElapsedMs: Long = 0L,
     val sessionStartedAtElapsedMs: Long = 0L,
     val defaultBlocklist: Set<String>? = null,
+    val masteredFirstAttemptCorrect: Int = 0,
+    val masteredFirstAttemptTotal: Int = 0,
+    val masteredRetestCorrect: Int = 0,
+    val masteredRetestTotal: Int = 0,
+    val masteredElapsedSeconds: Long = 0L,
 ) {
     val isBlockingActive: Boolean
-        get() = when (phase) {
-            SessionPhase.ASSESSMENT, SessionPhase.MINI_RELOCK -> true
-            SessionPhase.STUDYING -> mode != StrictnessMode.NORMAL
-            SessionPhase.IDLE, SessionPhase.UNLOCKED -> false
-        }
+        get() = LockGuards.isBlockingActive(mode, phase)
 }
 
 private val Context.lockStateDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -101,7 +105,10 @@ class LockStateDataStore(context: Context) {
         val now = SystemClock.elapsedRealtime()
         val rebooted = state.bootIdOrRebootGuard != currentBootGuard() ||
             (state.lockStartElapsedMs > 0L && state.lockStartElapsedMs > now)
-        if (!rebooted) return state
+        // Locks saved by older builds had no timer for Deep Focus; clear them instead of
+        // blocking without a deadline.
+        val missingTimer = state.mode != StrictnessMode.NORMAL && state.lockDurationMs <= 0L
+        if (!rebooted && !missingTimer) return state
         return state.copy(
             phase = SessionPhase.IDLE,
             mode = StrictnessMode.NORMAL,
@@ -109,7 +116,13 @@ class LockStateDataStore(context: Context) {
             lockStartElapsedMs = 0L,
             lockDurationMs = 0L,
             relockMissedItemIds = emptyList(),
+            relockEndElapsedMs = 0L,
             sessionStartedAtElapsedMs = 0L,
+            masteredFirstAttemptCorrect = 0,
+            masteredFirstAttemptTotal = 0,
+            masteredRetestCorrect = 0,
+            masteredRetestTotal = 0,
+            masteredElapsedSeconds = 0L,
             bootIdOrRebootGuard = currentBootGuard(),
         )
     }
@@ -144,8 +157,14 @@ class LockStateDataStore(context: Context) {
             relockMissedItemIds = (this[Keys.RELOCK_MISSED_IDS] ?: emptySet())
                 .mapNotNull { it.toLongOrNull() }
                 .sorted(),
+            relockEndElapsedMs = this[Keys.RELOCK_END_ELAPSED_MS] ?: 0L,
             sessionStartedAtElapsedMs = this[Keys.SESSION_STARTED_AT_ELAPSED_MS] ?: 0L,
             defaultBlocklist = this[Keys.DEFAULT_BLOCKLIST],
+            masteredFirstAttemptCorrect = this[Keys.MASTERED_FIRST_ATTEMPT_CORRECT] ?: 0,
+            masteredFirstAttemptTotal = this[Keys.MASTERED_FIRST_ATTEMPT_TOTAL] ?: 0,
+            masteredRetestCorrect = this[Keys.MASTERED_RETEST_CORRECT] ?: 0,
+            masteredRetestTotal = this[Keys.MASTERED_RETEST_TOTAL] ?: 0,
+            masteredElapsedSeconds = this[Keys.MASTERED_ELAPSED_SECONDS] ?: 0L,
         )
     }
 
@@ -169,7 +188,13 @@ class LockStateDataStore(context: Context) {
             remove(Keys.EMERGENCY_PASS_USED_AT_EPOCH_MS)
         }
         this[Keys.RELOCK_MISSED_IDS] = state.relockMissedItemIds.map { it.toString() }.toSet()
+        this[Keys.RELOCK_END_ELAPSED_MS] = state.relockEndElapsedMs
         this[Keys.SESSION_STARTED_AT_ELAPSED_MS] = state.sessionStartedAtElapsedMs
+        this[Keys.MASTERED_FIRST_ATTEMPT_CORRECT] = state.masteredFirstAttemptCorrect
+        this[Keys.MASTERED_FIRST_ATTEMPT_TOTAL] = state.masteredFirstAttemptTotal
+        this[Keys.MASTERED_RETEST_CORRECT] = state.masteredRetestCorrect
+        this[Keys.MASTERED_RETEST_TOTAL] = state.masteredRetestTotal
+        this[Keys.MASTERED_ELAPSED_SECONDS] = state.masteredElapsedSeconds
         if (state.defaultBlocklist != null) {
             this[Keys.DEFAULT_BLOCKLIST] = state.defaultBlocklist
         } else {
@@ -189,8 +214,14 @@ class LockStateDataStore(context: Context) {
         val BOOT_GUARD = longPreferencesKey("bootIdOrRebootGuard")
         val EMERGENCY_PASS_USED_AT_EPOCH_MS = longPreferencesKey("emergencyPassUsedAtEpochMs")
         val RELOCK_MISSED_IDS = stringSetPreferencesKey("relockMissedItemIds")
+        val RELOCK_END_ELAPSED_MS = longPreferencesKey("relockEndElapsedMs")
         val SESSION_STARTED_AT_ELAPSED_MS = longPreferencesKey("sessionStartedAtElapsedMs")
         val DEFAULT_BLOCKLIST = stringSetPreferencesKey("defaultBlocklistPackages")
+        val MASTERED_FIRST_ATTEMPT_CORRECT = intPreferencesKey("masteredFirstAttemptCorrect")
+        val MASTERED_FIRST_ATTEMPT_TOTAL = intPreferencesKey("masteredFirstAttemptTotal")
+        val MASTERED_RETEST_CORRECT = intPreferencesKey("masteredRetestCorrect")
+        val MASTERED_RETEST_TOTAL = intPreferencesKey("masteredRetestTotal")
+        val MASTERED_ELAPSED_SECONDS = longPreferencesKey("masteredElapsedSeconds")
     }
 
     companion object {
@@ -198,6 +229,7 @@ class LockStateDataStore(context: Context) {
             SessionPhase.STUDYING,
             SessionPhase.ASSESSMENT,
             SessionPhase.MINI_RELOCK,
+            SessionPhase.MASTERED_LOCKED,
         )
     }
 }

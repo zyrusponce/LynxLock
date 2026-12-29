@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,8 +37,9 @@ import com.lynxlock.app.ui.components.LynxChoiceChip
 import com.lynxlock.app.ui.components.LynxPrimaryButton
 import com.lynxlock.app.ui.components.LynxTopBar
 import com.lynxlock.app.ui.components.StrictnessModeCard
+import com.lynxlock.app.ui.model.LOCK_DURATION_OPTIONS
 import com.lynxlock.app.ui.model.StrictnessMode
-import com.lynxlock.app.ui.model.TIMEOUT_DURATION_OPTIONS
+import com.lynxlock.app.ui.model.formatLockDuration
 import com.lynxlock.app.ui.state.MainUiState
 import com.lynxlock.app.ui.theme.BorderSubtle
 import com.lynxlock.app.ui.theme.FocusAmber
@@ -47,12 +50,13 @@ import com.lynxlock.app.ui.theme.TextSecondary
 
 private val BlocklistRowShape = RoundedCornerShape(14.dp)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionSetupScreen(
     state: MainUiState,
     onBack: () -> Unit,
     onSelectMode: (StrictnessMode) -> Unit,
-    onSelectTimeout: (Int) -> Unit,
+    onSelectLockMinutes: (Int) -> Unit,
     onToggleApp: (String) -> Unit,
     onStart: () -> Boolean,
     onStarted: () -> Unit,
@@ -121,32 +125,43 @@ fun SessionSetupScreen(
 
             item(key = "strictness-label") {
                 Text(
-                    text = "LOCK-IN STRICTNESS",
+                    text = "CHOOSE A MODE",
                     style = LynxText.overline,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
 
             items(StrictnessMode.entries, key = { it.name }) { mode ->
-                val showDurationChips = mode == StrictnessMode.TIMEOUT && draft.mode == StrictnessMode.TIMEOUT
+                val showDurationChips = mode != StrictnessMode.NORMAL && draft.mode == mode
                 StrictnessModeCard(
                     mode = mode,
                     selected = draft.mode == mode,
                     onClick = { onSelectMode(mode) },
                     content = if (showDurationChips) {
                         {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TIMEOUT_DURATION_OPTIONS.forEach { minutes ->
-                                    LynxChoiceChip(
-                                        label = "${minutes}m",
-                                        selected = draft.timeoutMinutes == minutes,
-                                        onClick = { onSelectTimeout(minutes) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            Column {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    LOCK_DURATION_OPTIONS.forEach { minutes ->
+                                        LynxChoiceChip(
+                                            label = formatLockDuration(minutes),
+                                            selected = draft.lockMinutes == minutes,
+                                            onClick = { onSelectLockMinutes(minutes) },
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = if (mode == StrictnessMode.TIMEOUT) {
+                                        "Apps unlock when the timer hits 00:00. You can end the cooldown early."
+                                    } else {
+                                        "Apps stay locked until the timer hits 00:00. No early exit or snooze."
+                                    },
+                                    style = LynxText.meta,
+                                )
                             }
                         }
                     } else {
@@ -155,55 +170,65 @@ fun SessionSetupScreen(
                 )
             }
 
-            item(key = "blocklist-label") {
-                Column(Modifier.padding(top = 8.dp)) {
-                    Text(text = "BLOCK DURING LOCK-IN", style = LynxText.overline)
-                    Spacer(Modifier.height(4.dp))
+            if (draft.mode == StrictnessMode.NORMAL) {
+                item(key = "normal-note") {
                     Text(
-                        text = "Choose the apps that lock while you study. Phone and SMS always stay open.",
+                        text = "Normal Mode blocks nothing. Every app stays open and you can leave at any time.",
                         style = LynxText.meta,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-            }
-
-            items(state.installedApps, key = { it.id }) { app ->
-                BlockedAppRow(
-                    app = app,
-                    checked = app.id in draft.blockedAppIds,
-                    onCheckedChange = { onToggleApp(app.id) },
-                    modifier = Modifier
-                        .clip(BlocklistRowShape)
-                        .background(GraphiteSlate)
-                        .border(1.dp, BorderSubtle, BlocklistRowShape),
-                )
-            }
-
-            item(key = "safety-label") {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(text = "ALWAYS ALLOWED", style = LynxText.overline)
+            } else {
+                item(key = "blocklist-label") {
+                    Column(Modifier.padding(top = 8.dp)) {
+                        Text(text = "BLOCK DURING LOCK-IN", style = LynxText.overline)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Choose the apps that lock while the timer runs. Phone and SMS always stay open.",
+                            style = LynxText.meta,
+                        )
+                    }
                 }
-            }
 
-            items(state.safetyApps, key = { it.id }) { app ->
-                BlockedAppRow(
-                    app = app,
-                    checked = true,
-                    onCheckedChange = {},
-                    modifier = Modifier
-                        .clip(BlocklistRowShape)
-                        .background(GraphiteSlate)
-                        .border(1.dp, BorderSubtle, BlocklistRowShape),
-                )
+                items(state.installedApps, key = { it.id }) { app ->
+                    BlockedAppRow(
+                        app = app,
+                        checked = app.id in draft.blockedAppIds,
+                        onCheckedChange = { onToggleApp(app.id) },
+                        modifier = Modifier
+                            .clip(BlocklistRowShape)
+                            .background(GraphiteSlate)
+                            .border(1.dp, BorderSubtle, BlocklistRowShape),
+                    )
+                }
+
+                item(key = "safety-label") {
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = "ALWAYS ALLOWED", style = LynxText.overline)
+                    }
+                }
+
+                items(state.safetyApps, key = { it.id }) { app ->
+                    BlockedAppRow(
+                        app = app,
+                        checked = true,
+                        onCheckedChange = {},
+                        modifier = Modifier
+                            .clip(BlocklistRowShape)
+                            .background(GraphiteSlate)
+                            .border(1.dp, BorderSubtle, BlocklistRowShape),
+                    )
+                }
             }
         }
 
@@ -215,9 +240,15 @@ fun SessionSetupScreen(
         ) {
             val summary = buildString {
                 append(draft.mode.title)
-                if (draft.mode == StrictnessMode.TIMEOUT) append(" · ${draft.timeoutMinutes} min")
+                if (draft.mode != StrictnessMode.NORMAL) append(" · ${formatLockDuration(draft.lockMinutes)}")
                 append(" · ")
-                append(if (blockedCount == 0) "no distracting apps blocked" else "$blockedCount apps blocked")
+                append(
+                    when {
+                        draft.mode == StrictnessMode.NORMAL -> "no apps blocked"
+                        blockedCount == 0 -> "no distracting apps blocked"
+                        else -> "$blockedCount apps blocked"
+                    }
+                )
             }
             Text(
                 text = summary,

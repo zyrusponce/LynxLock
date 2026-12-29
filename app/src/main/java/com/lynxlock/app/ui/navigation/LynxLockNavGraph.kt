@@ -95,6 +95,7 @@ fun LynxLockNavGraph(
 
         composable(LynxRoutes.IMPORT) {
             ImportReviewerScreen(
+                state = state,
                 onBack = { navController.popBackStack() },
                 onSaveReviewer = { title, rawText, chunkSize ->
                     viewModel.saveReviewer(title, rawText, chunkSize)
@@ -104,6 +105,11 @@ fun LynxLockNavGraph(
                         popUpTo(LynxRoutes.IMPORT) { inclusive = true }
                     }
                 },
+                onImportFile = viewModel::importDocument,
+                onCancelImport = viewModel::cancelDocumentImport,
+                onConsumeImportedDocument = viewModel::consumeImportedDocument,
+                onClearImportError = viewModel::clearImportError,
+                notify = notify,
             )
         }
 
@@ -123,7 +129,7 @@ fun LynxLockNavGraph(
                 state = state,
                 onBack = { navController.popBackStack() },
                 onSelectMode = viewModel::selectStrictness,
-                onSelectTimeout = viewModel::selectTimeoutMinutes,
+                onSelectLockMinutes = viewModel::selectLockMinutes,
                 onToggleApp = viewModel::toggleDraftBlockedApp,
                 onStart = viewModel::startSession,
                 onStarted = { navController.navigate(LynxRoutes.STUDY) },
@@ -146,8 +152,9 @@ fun LynxLockNavGraph(
             ActiveStudyScreen(
                 state = state,
                 onExit = {
-                    viewModel.endSession()
-                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    if (viewModel.endSession()) {
+                        navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    }
                 },
                 onStartAssessment = viewModel::startAssessment,
                 notify = notify,
@@ -173,8 +180,7 @@ fun LynxLockNavGraph(
                     }
                 },
                 onExitToHome = {
-                    viewModel.endSession()
-                    navigateHomeClearingStack()
+                    if (viewModel.endSession()) navigateHomeClearingStack()
                 },
                 notify = notify,
             )
@@ -193,8 +199,7 @@ fun LynxLockNavGraph(
                     }
                 },
                 onExitToHome = {
-                    viewModel.endSession()
-                    navigateHomeClearingStack()
+                    if (viewModel.endSession()) navigateHomeClearingStack()
                 },
                 notify = notify,
             )
@@ -212,8 +217,9 @@ fun LynxLockNavGraph(
                     }
                 },
                 onBackToHome = {
-                    viewModel.endSession()
-                    navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    if (viewModel.endSession()) {
+                        navController.popBackStack(LynxRoutes.HOME, inclusive = false)
+                    }
                 },
             )
         }

@@ -147,7 +147,7 @@ val LynxEyesState.eyeColor: Color
 val LynxEyesState.defaultContentDescription: String
     get() = when (this) {
         LynxEyesState.NORMAL -> "Normal mode lynx eyes, relaxed and half closed"
-        LynxEyesState.TIMEOUT -> "Timeout mode lynx eyes, wide and alert"
+        LynxEyesState.TIMEOUT -> "Time Out Mode lynx eyes, wide and alert"
         LynxEyesState.DEEP_FOCUS -> "Deep Focus mode active, narrowed lynx eyes"
         LynxEyesState.INTERCEPT -> "Crimson lynx eyes, blocked app or missed item"
         LynxEyesState.UNLOCKED -> "Unlocked, softened amber arc eyes"

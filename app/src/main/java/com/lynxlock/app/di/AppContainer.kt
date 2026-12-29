@@ -2,6 +2,7 @@ package com.lynxlock.app.di
 
 import android.content.Context
 import com.lynxlock.app.data.datastore.LockStateDataStore
+import com.lynxlock.app.data.importer.DocumentImportManager
 import com.lynxlock.app.data.local.LynxLockDatabase
 import com.lynxlock.app.data.remote.LocalOnlyRemoteSync
 import com.lynxlock.app.data.remote.RemoteSyncDataSource
@@ -29,6 +30,7 @@ class AppContainer(context: Context) {
     val reviewerRepository = ReviewerRepository(database)
     val sessionRepository = SessionRepository(database.sessionLogDao())
     val installedAppsRepository = InstalledAppsRepository(appContext)
+    val documentImportManager = DocumentImportManager(appContext)
     val emergencyPassPolicy = EmergencyPassPolicy()
     val remoteSync: RemoteSyncDataSource = LocalOnlyRemoteSync()
     val lockTimerState = LockTimerState()

@@ -1,6 +1,7 @@
 package com.lynxlock.app.ui.state
 
 import android.app.Application
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,11 +9,14 @@ import com.lynxlock.app.LynxLockApplication
 import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.data.QuizEngine
 import com.lynxlock.app.data.datastore.PersistedLockState
+import com.lynxlock.app.data.importer.LynxResult
 import com.lynxlock.app.data.share.ReviewerShareCodec
 import com.lynxlock.app.domain.engine.EmergencyPassPolicy
+import com.lynxlock.app.domain.engine.LockGuards
 import com.lynxlock.app.domain.engine.QuizGrader
 import com.lynxlock.app.domain.engine.SessionEngine
 import com.lynxlock.app.domain.engine.SessionPhase
+import com.lynxlock.app.domain.engine.restoredOutcome
 import com.lynxlock.app.service.LynxLockAccessibilityService
 import com.lynxlock.app.ui.model.AnswerOutcome
 import com.lynxlock.app.ui.model.AssessmentAttempt
@@ -21,8 +25,9 @@ import com.lynxlock.app.ui.model.SessionOutcome
 import com.lynxlock.app.ui.model.SetupDraft
 import com.lynxlock.app.ui.model.StrictnessMode
 import com.lynxlock.app.ui.model.StudySession
-import com.lynxlock.app.ui.model.TIMEOUT_DURATION_OPTIONS
+import com.lynxlock.app.ui.model.LOCK_DURATION_OPTIONS
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +44,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var persisted = PersistedLockState()
+    private var importJob: Job? = null
 
     private fun update(transform: (MainUiState) -> MainUiState) {
         _uiState.value = transform(_uiState.value)
@@ -68,6 +74,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             launch {
                 container.lockStateStore.state.collect { state -> onPersistedState(state) }
+            }
+            launch {
+                container.documentImportManager.progress.collect { progress ->
+                    update { it.copy(importProgress = progress) }
+                }
             }
         }
     }
@@ -141,16 +152,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val (reviewer, chunk) = pair
         val now = SystemClock.elapsedRealtime()
         val mode = state.mode
-        val isStudyingTimeout = mode == StrictnessMode.TIMEOUT &&
-            state.phase == SessionPhase.STUDYING &&
-            state.lockDurationMs > 0L
-        val timeoutMinutes = if (isStudyingTimeout) {
+        val isTimed = mode != StrictnessMode.NORMAL && state.lockDurationMs > 0L
+        val lockMinutes = if (isTimed) {
             val storedMinutes = (state.lockDurationMs / 60_000L).toInt()
-            TIMEOUT_DURATION_OPTIONS.minByOrNull { kotlin.math.abs(it - storedMinutes) } ?: 20
+            LOCK_DURATION_OPTIONS.minByOrNull { kotlin.math.abs(it - storedMinutes) } ?: 30
         } else {
-            20
+            30
         }
-        val timeoutEndsAt = if (isStudyingTimeout) state.lockStartElapsedMs + state.lockDurationMs else null
+        val timerElapsed = LockGuards.hasTimedLockElapsed(
+            mode = mode,
+            phase = state.phase,
+            lockStartElapsedMs = state.lockStartElapsedMs,
+            lockDurationMs = state.lockDurationMs,
+            nowElapsedMs = now,
+        )
+        if (timerElapsed) {
+            container.sessionEngine.onLockTimerElapsed()
+            // Only a passed Deep Focus session returns to the complete screen with the
+            // lock already over; other expired sessions end and go to Home.
+            if (state.phase != SessionPhase.MASTERED_LOCKED) return
+        }
+        val lockEndsAt = if (isTimed && !timerElapsed) state.lockStartElapsedMs + state.lockDurationMs else null
         var session = StudySession(
             reviewerId = reviewer.id,
             reviewerTitle = reviewer.title,
@@ -158,31 +180,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             chunkIndex = chunk.index,
             chunk = chunk,
             mode = mode,
-            timeoutMinutes = timeoutMinutes,
+            lockMinutes = lockMinutes,
             startedAtElapsed = if (state.sessionStartedAtElapsedMs > 0L) state.sessionStartedAtElapsedMs else now,
-            timeoutEndsAtElapsed = timeoutEndsAt,
+            lockEndsAtElapsed = lockEndsAt,
             blockedAppIds = state.selectedBlocklist,
         )
         when (state.phase) {
-            SessionPhase.STUDYING -> {
-                if (mode == StrictnessMode.TIMEOUT && timeoutEndsAt != null && now >= timeoutEndsAt) {
-                    container.sessionEngine.onTimeoutElapsed()
-                    val questions = QuizEngine.buildQuestions(
-                        items = session.chunk.items,
-                        chunkItems = session.chunk.items,
-                        seed = assessmentSeed(session.chunkId, 1),
-                        deckItems = reviewer.items,
-                    )
-                    session = session.copy(
-                        attempt = AssessmentAttempt(questions = questions, isRetest = false),
-                        attemptCounter = 1,
-                    )
-                    update { it.copy(session = session) }
-                    container.sessionEngine.enterAssessment()
-                } else {
-                    update { it.copy(session = session) }
-                }
-            }
+            SessionPhase.STUDYING -> update { it.copy(session = session) }
             SessionPhase.ASSESSMENT -> {
                 // Backgrounding during an assessment resets the attempt: restore with a fresh queue.
                 val questions = QuizEngine.buildQuestions(
@@ -197,8 +201,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 update { it.copy(session = session) }
             }
+            SessionPhase.MASTERED_LOCKED -> {
+                val outcome = state.restoredOutcome(reviewer, chunk) ?: return
+                update {
+                    it.copy(
+                        session = session.copy(
+                            chunk = chunk.copy(mastered = true),
+                            outcome = outcome,
+                        )
+                    )
+                }
+            }
             SessionPhase.MINI_RELOCK -> {
-                val storedEnd = state.lockStartElapsedMs + state.lockDurationMs
+                val storedEnd = state.relockEndElapsedMs
                 val endAt = if (storedEnd > 0L) storedEnd else now + RELOCK_DURATION_MS
                 session = session.copy(
                     relockEndsAtElapsed = endAt,
@@ -231,7 +246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     reviewerId = reviewerId,
                     chunkId = chunk.id,
                     mode = StrictnessMode.NORMAL,
-                    timeoutMinutes = 20,
+                    lockMinutes = 30,
                     blockedAppIds = state.defaultBlockedAppIds,
                 )
             )
@@ -242,8 +257,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(setup = it.setup.copy(mode = mode))
     }
 
-    fun selectTimeoutMinutes(minutes: Int) = update {
-        if (minutes in TIMEOUT_DURATION_OPTIONS) it.copy(setup = it.setup.copy(timeoutMinutes = minutes)) else it
+    fun selectLockMinutes(minutes: Int) = update {
+        if (minutes in LOCK_DURATION_OPTIONS) it.copy(setup = it.setup.copy(lockMinutes = minutes)) else it
     }
 
     fun toggleDraftBlockedApp(appId: String) = update { state ->
@@ -263,6 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val (reviewer, chunk) = pair
         val chunkId = chunk.id.toLongOrNull() ?: return false
         val now = SystemClock.elapsedRealtime()
+        val isTimed = draft.mode != StrictnessMode.NORMAL
         val session = StudySession(
             reviewerId = reviewer.id,
             reviewerTitle = reviewer.title,
@@ -270,13 +286,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             chunkIndex = chunk.index,
             chunk = chunk,
             mode = draft.mode,
-            timeoutMinutes = draft.timeoutMinutes,
+            lockMinutes = draft.lockMinutes,
             startedAtElapsed = now,
-            timeoutEndsAtElapsed = if (draft.mode == StrictnessMode.TIMEOUT) {
-                now + draft.timeoutMinutes * 60_000L
-            } else {
-                null
-            },
+            lockEndsAtElapsed = if (isTimed) now + draft.lockMinutes * 60_000L else null,
             blockedAppIds = draft.blockedAppIds,
         )
         update { it.copy(session = session) }
@@ -284,16 +296,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.sessionEngine.startStudy(
                 chunkId = chunkId,
                 mode = draft.mode,
-                timeoutMinutes = draft.timeoutMinutes,
+                lockMinutes = draft.lockMinutes,
                 blocklistPackages = draft.blockedAppIds,
             )
         }
         return true
     }
 
-    fun endSession() {
+    /** True while an active Deep Focus timer blocks ending the session early. */
+    private fun isDeepFocusLockActive(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val session = _uiState.value.session
+        if (session != null) {
+            return !LockGuards.canExitSession(session.mode, session.lockEndsAtElapsed, now)
+        }
+        val deadline = LockGuards.deadlineElapsedMs(persisted.lockStartElapsedMs, persisted.lockDurationMs)
+        return !LockGuards.canExitSession(persisted.mode, deadline, now)
+    }
+
+    /** Returns false when an active Deep Focus lock cannot be ended yet. */
+    fun endSession(): Boolean {
+        if (isDeepFocusLockActive()) return false
         update { it.copy(session = null) }
         viewModelScope.launch { container.sessionEngine.endSession() }
+        return true
     }
 
     // endregion
@@ -520,6 +546,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mode = session.mode,
                 sessionStartedAtElapsedMs = session.startedAtElapsed,
                 scorePercent = scorePercent,
+                firstAttemptCorrect = outcome.firstAttemptCorrect,
+                firstAttemptTotal = outcome.firstAttemptTotal,
+                retestCorrect = outcome.retestCorrect,
+                retestTotal = outcome.retestTotal,
+                elapsedSeconds = outcome.elapsedSeconds,
             )
         }
     }
@@ -527,7 +558,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Selects the next chunk of the just-completed reviewer and clears the session. */
     fun prepareNextChunk(): Boolean {
         val state = _uiState.value
-        val outcome = state.session?.outcome ?: return false
+        val session = state.session ?: return false
+        if (isDeepFocusLockActive()) return false
+        val outcome = session.outcome ?: return false
         val reviewer = state.reviewerById(outcome.reviewerId) ?: return false
         val nextChunk = reviewer.chunks.getOrNull(outcome.chunkIndex + 1) ?: return false
         update {
@@ -537,7 +570,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     reviewerId = reviewer.id,
                     chunkId = nextChunk.id,
                     mode = StrictnessMode.NORMAL,
-                    timeoutMinutes = 20,
+                    lockMinutes = 30,
                     blockedAppIds = it.defaultBlockedAppIds,
                 ),
             )
@@ -545,6 +578,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { container.sessionEngine.endSession() }
         return true
     }
+
+    // endregion
+
+    // region Document import
+
+    fun importDocument(uri: Uri) {
+        importJob?.cancel()
+        update { it.copy(importError = null, importedDocument = null) }
+        importJob = viewModelScope.launch {
+            when (val result = container.documentImportManager.extractText(uri, null)) {
+                is LynxResult.Ok -> update { it.copy(importedDocument = result.value) }
+                is LynxResult.InvalidInput -> update { it.copy(importError = result.message) }
+                is LynxResult.Failure -> update { it.copy(importError = result.message) }
+            }
+        }
+    }
+
+    fun cancelDocumentImport() {
+        importJob?.cancel()
+        importJob = null
+    }
+
+    fun consumeImportedDocument() = update { it.copy(importedDocument = null) }
+
+    fun clearImportError() = update { it.copy(importError = null) }
 
     // endregion
 
