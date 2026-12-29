@@ -77,16 +77,12 @@ fun StrictnessModeCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
+            LynxEyes(
+                state = mode.eyesState,
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(com.lynxlock.app.ui.theme.ObsidianBlack)
-                    .border(1.5.dp, borderColor, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                LynxEyes(state = mode.eyesState, modifier = Modifier.width(52.dp).height(22.dp))
-            }
+                    .width(68.dp)
+                    .height(28.dp),
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
