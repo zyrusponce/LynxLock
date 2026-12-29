@@ -1,8 +1,15 @@
 package com.lynxlock.app.ui.screens
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -93,6 +105,8 @@ import kotlinx.coroutines.delay
 private const val BLANK_MARKER = "________"
 private const val CORRECT_FEEDBACK_MS = 900L
 private const val WRONG_FEEDBACK_MS = 2500L
+private const val CORRECT_VIBRATION_MS = 60L
+private const val WRONG_VIBRATION_MS = 450L
 
 private enum class AnswerFeedback { CORRECT, WRONG }
 
@@ -129,10 +143,23 @@ fun AssessmentScreen(
     }
     val haptics = LocalHapticFeedback.current
     val sounds = rememberAnswerSounds()
+    val vibrator = rememberAnswerVibrator()
 
     val isMultipleChoice = question.mode == QuestionMode.SCENARIO_CHECK
     val canSubmit = feedback == null && if (isMultipleChoice) selectedChoice >= 0 else input.isNotBlank()
     val isLastQuestion = attempt.index + 1 >= attempt.total
+    val glowColor = when (feedback) {
+        AnswerFeedback.CORRECT -> SignalGreen
+        AnswerFeedback.WRONG -> SignalCrimson
+        null -> null
+    }
+    var lastGlowColor by remember { mutableStateOf(SignalGreen) }
+    LaunchedEffect(glowColor) { if (glowColor != null) lastGlowColor = glowColor }
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (glowColor != null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (glowColor != null) 120 else 260),
+        label = "answerEdgeGlow",
+    )
 
     fun applyOutcome(outcome: AnswerOutcome) {
         when (outcome) {
@@ -155,10 +182,10 @@ fun AssessmentScreen(
         val correct = QuizEngine.grade(question, raw, choice)
         feedback = if (correct) AnswerFeedback.CORRECT else AnswerFeedback.WRONG
         if (correct) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            vibrator.vibrate(CORRECT_VIBRATION_MS)
             sounds.playCorrect()
         } else {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            vibrator.vibrate(WRONG_VIBRATION_MS)
             sounds.playWrong()
         }
     }
@@ -178,6 +205,7 @@ fun AssessmentScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBlack)
+            .edgeFeedbackGlow(color = glowColor ?: lastGlowColor, alpha = glowAlpha)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -403,6 +431,64 @@ private fun AnswerFeedbackBanner(
             Spacer(Modifier.height(2.dp))
             Text(text = correctAnswer, style = LynxText.body, color = WarmIvory)
         }
+    }
+}
+
+private fun Modifier.edgeFeedbackGlow(color: Color, alpha: Float): Modifier = drawWithContent {
+    drawContent()
+    if (alpha <= 0.01f) return@drawWithContent
+    val edgeWidth = 3.dp.toPx()
+    val glowDepth = 44.dp.toPx().coerceAtMost(size.minDimension / 3f)
+    val glow = color.copy(alpha = 0.42f * alpha)
+    val clear = color.copy(alpha = 0f)
+    drawRect(
+        brush = Brush.horizontalGradient(listOf(glow, clear), startX = 0f, endX = glowDepth),
+        size = Size(glowDepth, size.height),
+    )
+    drawRect(
+        brush = Brush.horizontalGradient(listOf(clear, glow), startX = size.width - glowDepth, endX = size.width),
+        topLeft = Offset(size.width - glowDepth, 0f),
+        size = Size(glowDepth, size.height),
+    )
+    drawRect(
+        brush = Brush.verticalGradient(listOf(glow, clear), startY = 0f, endY = glowDepth),
+        size = Size(size.width, glowDepth),
+    )
+    drawRect(
+        brush = Brush.verticalGradient(listOf(clear, glow), startY = size.height - glowDepth, endY = size.height),
+        topLeft = Offset(0f, size.height - glowDepth),
+        size = Size(size.width, glowDepth),
+    )
+    val edge = color.copy(alpha = 0.9f * alpha)
+    drawRect(edge, size = Size(size.width, edgeWidth))
+    drawRect(edge, topLeft = Offset(0f, size.height - edgeWidth), size = Size(size.width, edgeWidth))
+    drawRect(edge, size = Size(edgeWidth, size.height))
+    drawRect(edge, topLeft = Offset(size.width - edgeWidth, 0f), size = Size(edgeWidth, size.height))
+}
+
+private class AnswerVibrator(private val vibrator: Vibrator?) {
+    fun vibrate(durationMs: Long) {
+        val device = vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            device.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            device.vibrate(durationMs)
+        }
+    }
+}
+
+@Composable
+private fun rememberAnswerVibrator(): AnswerVibrator {
+    val context = LocalContext.current
+    return remember(context) {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        AnswerVibrator(vibrator?.takeIf { it.hasVibrator() })
     }
 }
 
