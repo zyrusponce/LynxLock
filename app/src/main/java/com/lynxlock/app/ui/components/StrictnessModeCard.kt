@@ -1,5 +1,6 @@
 package com.lynxlock.app.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,21 @@ fun StrictnessModeCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // Soft amber halo around the selected card, drawn as flat strokes.
+            .drawBehind {
+                if (selected) {
+                    for (step in 1..3) {
+                        val grow = (step * 2).dp.toPx()
+                        drawRoundRect(
+                            color = FocusAmber.copy(alpha = 0.18f / step),
+                            topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),
+                            size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx() + grow),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                        )
+                    }
+                }
+            }
             .clip(CardShape)
             .background(containerColor)
             .border(borderWidth, borderColor, CardShape)
@@ -61,13 +77,17 @@ fun StrictnessModeCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LynxEyes(
-                state = mode.eyesState,
+            Box(
                 modifier = Modifier
-                    .width(44.dp)
-                    .height(20.dp),
-            )
-            Spacer(Modifier.width(14.dp))
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(com.lynxlock.app.ui.theme.ObsidianBlack)
+                    .border(1.5.dp, borderColor, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                LynxEyes(state = mode.eyesState, modifier = Modifier.width(52.dp).height(22.dp))
+            }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = mode.title,

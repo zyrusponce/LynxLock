@@ -1,5 +1,13 @@
 package com.lynxlock.app.ui.screens
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +97,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    LynxMark(modifier = Modifier.size(132.dp), state = LynxEyesState.NORMAL)
+                    HomeLynx()
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Close your notes. Lock out the noise.",
@@ -150,6 +158,18 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Fade so cards do not clip abruptly above the button.
+                .drawBehind {
+                    val fade = 32.dp.toPx()
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(androidx.compose.ui.graphics.Color.Transparent, com.lynxlock.app.ui.theme.ObsidianBlack),
+                            startY = -fade, endY = 0f,
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, -fade),
+                        size = androidx.compose.ui.geometry.Size(size.width, fade),
+                    )
+                }
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp),
@@ -228,6 +248,17 @@ private fun ReviewerCard(
             text = "${reviewer.itemCount} terms · $chunkLabel · ${reviewer.masteredChunkCount} mastered",
             style = LynxText.meta,
         )
+        Spacer(Modifier.height(10.dp))
+        val progress = reviewer.masteredChunkCount.toFloat() / reviewer.chunks.size.coerceAtLeast(1)
+        Box(
+            Modifier.fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(BorderSubtle),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(progress).height(4.dp)
+                    .background(com.lynxlock.app.ui.theme.FocusAmber),
+            )
+        }
         Spacer(Modifier.height(14.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -243,4 +274,17 @@ private fun ReviewerCard(
             }
         }
     }
+}
+
+/** The Home lynx steps through the eye states in the order of the brand GIF. */
+@Composable
+private fun HomeLynx() {
+    var state by remember { mutableStateOf(LynxEyesState.NORMAL) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3000)
+            state = LynxEyesState.entries[(state.ordinal + 1) % LynxEyesState.entries.size]
+        }
+    }
+    LynxMark(modifier = Modifier.size(150.dp), state = state, eyesContentDescription = "LynxLock lynx")
 }

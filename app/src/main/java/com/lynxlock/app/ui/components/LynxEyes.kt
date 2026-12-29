@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
@@ -69,16 +71,16 @@ private data class EyeShape(
 
 private val NormalShape = EyeShape(
     points = listOf(
-        Offset(0.03f, 0.44f),
-        Offset(0.24f, 0.33f), Offset(0.50f, 0.30f), Offset(0.74f, 0.32f),
-        Offset(0.86f, 0.34f), Offset(0.95f, 0.46f), Offset(0.99f, 0.62f),
-        Offset(0.74f, 0.69f), Offset(0.36f, 0.69f), Offset(0.05f, 0.57f),
-        Offset(0.02f, 0.54f), Offset(0.01f, 0.49f), Offset(0.03f, 0.44f),
+        Offset(0.02f, 0.32f),
+        Offset(0.25f, 0.14f), Offset(0.55f, 0.12f), Offset(0.76f, 0.20f),
+        Offset(0.88f, 0.32f), Offset(0.96f, 0.52f), Offset(0.99f, 0.70f),
+        Offset(0.76f, 0.88f), Offset(0.36f, 0.90f), Offset(0.08f, 0.62f),
+        Offset(0.04f, 0.52f), Offset(0.02f, 0.42f), Offset(0.02f, 0.32f),
     ),
-    pupilCenter = Offset(0.57f, 0.50f),
-    pupilHalfWidth = 0.050f,
-    pupilHalfHeight = 0.150f,
-    tilt = 6f,
+    pupilCenter = Offset(0.52f, 0.50f),
+    pupilHalfWidth = 0.085f,
+    pupilHalfHeight = 0.340f,
+    tilt = 4f,
 )
 
 private val TimeoutShape = EyeShape(
@@ -218,18 +220,74 @@ private fun buildSingleEyePath(shape: EyeShape): Path {
     return cut
 }
 
-private fun DrawScope.drawEyePair(shape: EyeShape, color: Color) {
+/** 0..1..0 bump over [start, end] of the loop. */
+private fun bump(p: Float, start: Float, end: Float): Float =
+    if (p <= start || p >= end) 0f else kotlin.math.sin(Math.PI * (p - start) / (end - start)).toFloat()
+
+private fun DrawScope.sparkle(center: Offset, r: Float, color: Color) {
+    if (r <= 0f) return
+    drawLine(color, center - Offset(r, 0f), center + Offset(r, 0f), strokeWidth = r * 0.16f, cap = StrokeCap.Round)
+    drawLine(color, center - Offset(0f, r), center + Offset(0f, r), strokeWidth = r * 0.16f, cap = StrokeCap.Round)
+    drawCircle(color, radius = r * 0.2f, center = center)
+}
+
+/** Per-state motion from the brand GIF. [p] is the position in a 3s loop, or -1 when motion is off. */
+private fun DrawScope.drawGlow(state: LynxEyesState, p: Float, color: Color) {
+    if (state == LynxEyesState.NORMAL) return
+    val pulse = if (p < 0f) 0.5f else 0.5f - 0.5f * kotlin.math.cos(2.0 * Math.PI * p).toFloat()
+    val strength = if (state == LynxEyesState.INTERCEPT) 0.45f else 0.28f
+    val c = Offset(0.5f, 0.55f)
+    drawCircle(
+        Brush.radialGradient(listOf(color.copy(alpha = strength * (0.5f + 0.5f * pulse)), Color.Transparent), c, 0.85f),
+        radius = 0.85f, center = c,
+    )
+}
+
+private fun DrawScope.drawEffects(state: LynxEyesState, p: Float, color: Color) {
+    if (p < 0f) return
+    when (state) {
+        LynxEyesState.NORMAL -> Unit
+        LynxEyesState.TIMEOUT -> drawCircle(Color.White.copy(alpha = 0.85f), radius = 0.07f, center = Offset(0.34f, 0.34f))
+        LynxEyesState.DEEP_FOCUS -> sparkle(Offset(0.36f, 0.48f), 0.34f * bump(p, 0.35f, 0.75f), Color.White)
+        LynxEyesState.INTERCEPT -> repeat(3) { i ->
+            val t = (p * 2f + i / 3f) % 1f
+            val x = 0.18f + i * 0.16f
+            val y = 0.30f - t * 0.55f
+            val wisp = Path().apply {
+                moveTo(x, y + 0.34f)
+                cubicTo(x - 0.20f, y + 0.20f, x + 0.14f, y + 0.12f, x - 0.14f, y - 0.06f)
+            }
+            drawPath(wisp, color.copy(alpha = 0.55f * (1f - t)), style = Stroke(0.07f * (1f - t * 0.5f), cap = StrokeCap.Round))
+        }
+        LynxEyesState.UNLOCKED -> listOf(Offset(0.05f, 0.15f), Offset(0.55f, -0.02f), Offset(0.95f, 0.30f), Offset(0.35f, 0.95f))
+            .forEachIndexed { i, o -> sparkle(o, 0.16f * bump((p + i * 0.23f) % 1f, 0.1f, 0.6f), color) }
+    }
+}
+
+private fun DrawScope.drawEyePair(shape: EyeShape, color: Color, state: LynxEyesState, p: Float) {
     val unit = min(size.width / CONTENT_W, size.height / CONTENT_H)
     if (unit <= 0f) return
     val startX = (size.width - unit * CONTENT_W) / 2f + unit * PAD_X
     val startY = (size.height - unit * CONTENT_H) / 2f + unit * PAD_Y
     val eyePath = buildSingleEyePath(shape)
 
-    fun drawOneEye() {
-        drawPath(eyePath, color)
-        if (shape.capRadius > 0.001f) {
-            drawCircle(color, radius = shape.capRadius, center = shape.capA)
-            drawCircle(color, radius = shape.capRadius, center = shape.capB)
+    // Normal blinks shut; Time Out narrows to a squint and reopens.
+    val open = when {
+        p < 0f -> 1f
+        state == LynxEyesState.NORMAL -> 1f - 0.94f * bump(p, 0.22f, 0.50f)
+        state == LynxEyesState.TIMEOUT -> 1f - 0.65f * bump(p, 0.38f, 0.64f)
+        else -> 1f
+    }
+
+    fun DrawScope.drawOneEye() {
+        drawGlow(state, p, color)
+        withTransform({ scale(1f, open, pivot = Offset(0.5f, 0.55f)) }) {
+            drawPath(eyePath, color)
+            if (shape.capRadius > 0.001f) {
+                drawCircle(color, radius = shape.capRadius, center = shape.capA)
+                drawCircle(color, radius = shape.capRadius, center = shape.capB)
+            }
+            drawEffects(state, p, color)
         }
     }
 
@@ -294,20 +352,15 @@ fun LynxEyes(
         label = "lynxEyeColor",
     )
 
-    val breathAlpha = if (state == LynxEyesState.TIMEOUT && motionEnabled) {
-        val transition = rememberInfiniteTransition(label = "timeoutBreath")
-        val alpha by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.88f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "timeoutBreathAlpha",
+    val loop = if (motionEnabled) {
+        rememberInfiniteTransition(label = "eyeLoop").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 3000, easing = LinearEasing)),
+            label = "eyeLoopPhase",
         )
-        alpha
     } else {
-        1f
+        null
     }
 
     val description = contentDescription ?: state.defaultContentDescription
@@ -316,7 +369,7 @@ fun LynxEyes(
         modifier = modifier.semantics { this.contentDescription = description }
     ) {
         val shape = blend(fromShape, toShape, morph.value)
-        drawEyePair(shape, eyeColor.copy(alpha = eyeColor.alpha * breathAlpha))
+        drawEyePair(shape, eyeColor, state, loop?.value ?: -1f)
     }
 }
 

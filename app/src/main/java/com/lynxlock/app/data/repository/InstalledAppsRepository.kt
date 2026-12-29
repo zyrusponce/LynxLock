@@ -48,7 +48,12 @@ class InstalledAppsRepository(context: Context) {
                 toneIndex = abs(packageName.hashCode()) % 4,
             )
         }
-        installed.sortBy { it.name.lowercase(Locale.US) }
+        // Common distractors first, in this order, then everything else by name.
+        installed.sortWith(
+            compareBy<BlockableApp> { app ->
+                PINNED.indexOf(app.packageName).let { if (it < 0) PINNED.size else it }
+            }.thenBy { it.name.lowercase(Locale.US) },
+        )
 
         val installedIds = installed.map { it.id }.toSet()
         val recommended = installed
@@ -85,6 +90,10 @@ class InstalledAppsRepository(context: Context) {
     }
 
     companion object {
+        private val PINNED = listOf(
+            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.facebook.katana",
+            "com.facebook.orca", "com.instagram.android", "com.google.android.youtube",
+        )
         private val WHITESPACE = Regex("""\s+""")
     }
 }

@@ -1,5 +1,6 @@
 package com.lynxlock.app.ui.components
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,19 @@ fun AppMonogramBadge(
     val shape = RoundedCornerShape(12.dp)
     val container = BadgeContainerTones[app.toneIndex.mod(BadgeContainerTones.size)]
     val content = BadgeContentTones[app.toneIndex.mod(BadgeContentTones.size)]
+    val packageManager = androidx.compose.ui.platform.LocalContext.current.packageManager
+    // Loaded off the main thread; the monogram stays as the fallback.
+    val icon = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, app.packageName) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val drawable = packageManager.getApplicationIcon(app.packageName)
+                val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, 96, 96)
+                drawable.draw(android.graphics.Canvas(bitmap))
+                bitmap.asImageBitmap()
+            }.getOrNull()
+        }
+    }.value
     Box(
         modifier = modifier
             .size(size)
@@ -54,7 +68,9 @@ fun AppMonogramBadge(
             .border(1.dp, BorderSubtle, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        if (icon != null) {
+            androidx.compose.foundation.Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(size))
+        } else Text(
             text = app.monogram,
             style = LynxText.counter.copy(
                 fontSize = if (size >= 36.dp) 13.sp else 10.sp,
