@@ -267,6 +267,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         state.copy(setup = state.setup.copy(blockedAppIds = if (appId in ids) ids - appId else ids + appId))
     }
 
+    /** Selects or clears a group of apps in the draft blocklist (picker "Select all"). */
+    fun setDraftBlockedApps(appIds: Set<String>, blocked: Boolean) = update { state ->
+        val eligible = appIds.filter { id -> state.appById(id)?.alwaysAllowed == false }.toSet()
+        val current = state.setup.blockedAppIds
+        val next = if (blocked) current + eligible else current - eligible
+        state.copy(setup = state.setup.copy(blockedAppIds = next))
+    }
+
     // endregion
 
     // region Study session

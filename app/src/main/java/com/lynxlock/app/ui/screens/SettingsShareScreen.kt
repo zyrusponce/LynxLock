@@ -83,6 +83,7 @@ fun SettingsShareScreen(
     onBack: () -> Unit,
     onToggleDefaultApp: (String) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenAppInfo: () -> Unit,
     onPreviewIntercept: () -> Boolean,
     onOpenIntercept: () -> Unit,
     onImportReviewers: (String) -> String?,
@@ -111,6 +112,7 @@ fun SettingsShareScreen(
                 AccessibilityCard(
                     state = state,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onOpenAppInfo = onOpenAppInfo,
                 )
             }
 
@@ -248,6 +250,7 @@ private fun SectionLabel(
 private fun AccessibilityCard(
     state: MainUiState,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenAppInfo: () -> Unit,
 ) {
     val ready = state.accessibilityServiceEnabled
     Column(
@@ -297,6 +300,61 @@ private fun AccessibilityCard(
             text = "Open accessibility settings",
             onClick = onOpenAccessibilitySettings,
             modifier = Modifier.fillMaxWidth(),
+        )
+        if (!ready) {
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ControlShape)
+                    .background(SurfaceElevated)
+                    .border(1.dp, BorderSubtle, ControlShape)
+                    .padding(14.dp),
+            ) {
+                Text(
+                    text = "Restricted setting?",
+                    style = LynxText.title,
+                    color = FocusAmber,
+                )
+                Spacer(Modifier.height(8.dp))
+                RestrictedSettingStep(
+                    number = 1,
+                    text = "Tap Open app info, open the menu at the top right, and choose Allow restricted settings.",
+                )
+                Spacer(Modifier.height(8.dp))
+                RestrictedSettingStep(
+                    number = 2,
+                    text = "Come back here and turn on LynxLock under Accessibility.",
+                )
+                Spacer(Modifier.height(12.dp))
+                LynxSecondaryButton(
+                    text = "Open app info",
+                    onClick = onOpenAppInfo,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestrictedSettingStep(number: Int, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(AmberContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = number.toString(), style = LynxText.counter, color = FocusAmber)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = LynxText.body,
+            color = TextSecondary,
+            modifier = Modifier.weight(1f),
         )
     }
 }

@@ -72,6 +72,7 @@ import android.os.SystemClock
 fun InterceptOverlayScreen(
     state: MainUiState,
     onReturn: () -> Unit,
+    onGoHome: () -> Unit,
     onUseEmergencyPass: suspend (reason: String, waitStartedAtElapsedMs: Long) -> Boolean,
     notify: (String) -> Unit,
 ) {
@@ -87,7 +88,8 @@ fun InterceptOverlayScreen(
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
-    BackHandler { notify("Return to LynxLock to continue.") }
+    // Back leaves to the home screen instead of returning to the blocked app.
+    BackHandler { onGoHome() }
 
     Column(
         modifier = Modifier
@@ -142,8 +144,14 @@ fun InterceptOverlayScreen(
         }
         Spacer(Modifier.weight(1f))
         LynxPrimaryButton(
-            text = "Return to LynxLock",
+            text = "Start Quiz",
             onClick = onReturn,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        LynxSecondaryButton(
+            text = "Return Home",
+            onClick = onGoHome,
             modifier = Modifier.fillMaxWidth(),
         )
         Box(

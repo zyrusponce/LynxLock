@@ -265,8 +265,12 @@ class LockTimerForegroundService : Service() {
             manager.createNotificationChannel(channel)
         }
 
-        @Suppress("UNUSED_PARAMETER")
-        private fun labelFor(phase: SessionPhase, mode: StrictnessMode): String = mode.title
+        private fun labelFor(phase: SessionPhase, mode: StrictnessMode): String = when (phase) {
+            SessionPhase.ASSESSMENT -> "${mode.title} · Assessment"
+            SessionPhase.MINI_RELOCK -> "${mode.title} · Mini relock"
+            SessionPhase.MASTERED_LOCKED -> "${mode.title} · Complete"
+            else -> mode.title
+        }
 
         private fun formatMmSs(millis: Long): String {
             val totalSeconds = (millis.coerceAtLeast(0L) + 999L) / 1000L

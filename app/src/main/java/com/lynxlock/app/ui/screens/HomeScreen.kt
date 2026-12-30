@@ -33,22 +33,32 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.ui.components.LynxChoiceChip
+import com.lynxlock.app.ui.components.LynxEyes
 import com.lynxlock.app.ui.components.LynxIconButton
 import com.lynxlock.app.ui.components.LynxMark
+import com.lynxlock.app.ui.components.LynxPill
 import com.lynxlock.app.ui.components.LynxPrimaryButton
+import com.lynxlock.app.ui.components.formatCountdown
+import com.lynxlock.app.ui.components.rememberMonotonicRemaining
 import com.lynxlock.app.ui.model.LynxEyesState
 import com.lynxlock.app.ui.model.Reviewer
+import com.lynxlock.app.ui.model.StrictnessMode
+import com.lynxlock.app.ui.model.StudySession
 import com.lynxlock.app.ui.state.MainUiState
+import com.lynxlock.app.ui.theme.AmberContainer
 import com.lynxlock.app.ui.theme.BorderSubtle
 import com.lynxlock.app.ui.theme.CardShape
 import com.lynxlock.app.ui.theme.ControlShape
+import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.GraphiteSlate
 import com.lynxlock.app.ui.theme.LynxText
 import com.lynxlock.app.ui.theme.ObsidianBlack
@@ -92,6 +102,12 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val liveSession = state.session
+            if (liveSession != null) {
+                item(key = "live-session") {
+                    LiveSessionCard(session = liveSession)
+                }
+            }
             item(key = "hero") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -181,6 +197,77 @@ fun HomeScreen(
                 leadingIcon = Icons.Rounded.Add,
             )
         }
+    }
+}
+
+@Composable
+private fun LiveSessionCard(session: StudySession) {
+    val modeState = when (session.mode) {
+        StrictnessMode.NORMAL -> LynxEyesState.NORMAL
+        StrictnessMode.TIMEOUT -> LynxEyesState.TIMEOUT
+        StrictnessMode.DEEP_FOCUS -> LynxEyesState.DEEP_FOCUS
+    }
+    val phaseLabel = when {
+        session.attempt != null -> "Assessment in progress"
+        session.relockEndsAtElapsed != null -> "Mini relock"
+        session.outcome != null -> "Mastered · lock active"
+        else -> "Studying"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(AmberContainer)
+            .border(1.dp, FocusAmber, CardShape)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LynxEyes(
+            state = modeState,
+            modifier = Modifier
+                .width(40.dp)
+                .height(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "${session.mode.title} · $phaseLabel",
+                style = LynxText.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "${session.chunk.label} · ${session.reviewerTitle}",
+                style = LynxText.meta,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        SessionRemaining(session = session)
+    }
+}
+
+@Composable
+private fun SessionRemaining(session: StudySession) {
+    val relockEnd = session.relockEndsAtElapsed
+    val lockEnd = session.lockEndsAtElapsed
+    when {
+        relockEnd != null -> {
+            val left by rememberMonotonicRemaining(relockEnd)
+            Text(text = formatCountdown(left), style = LynxText.timerCompact, color = FocusAmber)
+        }
+        lockEnd != null -> {
+            val left by rememberMonotonicRemaining(lockEnd)
+            Text(text = formatCountdown(left), style = LynxText.timerCompact, color = FocusAmber)
+        }
+        else -> LynxPill(
+            text = "Open",
+            contentColor = TextSecondary,
+            containerColor = GraphiteSlate,
+            borderColor = null,
+        )
     }
 }
 

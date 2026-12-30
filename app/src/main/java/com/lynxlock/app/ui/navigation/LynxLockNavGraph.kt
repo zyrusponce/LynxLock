@@ -1,6 +1,7 @@
 package com.lynxlock.app.ui.navigation
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -136,6 +137,7 @@ fun LynxLockNavGraph(
                 onSelectMode = viewModel::selectStrictness,
                 onSelectLockMinutes = viewModel::selectLockMinutes,
                 onToggleApp = viewModel::toggleDraftBlockedApp,
+                onSetAppsBlocked = viewModel::setDraftBlockedApps,
                 onStart = viewModel::startSession,
                 onStarted = { navController.navigate(LynxRoutes.STUDY) },
                 notify = notify,
@@ -233,6 +235,13 @@ fun LynxLockNavGraph(
             InterceptOverlayScreen(
                 state = state,
                 onReturn = { navController.popBackStack() },
+                onGoHome = {
+                    val home = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    runCatching { context.startActivity(home) }
+                },
                 onUseEmergencyPass = viewModel::useEmergencyPass,
                 notify = notify,
             )
@@ -248,6 +257,18 @@ fun LynxLockNavGraph(
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }.onFailure {
                         notify("Could not open Android accessibility settings.")
+                    }
+                },
+                onOpenAppInfo = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            )
+                        )
+                    }.onFailure {
+                        notify("Could not open Android app info.")
                     }
                 },
                 onPreviewIntercept = viewModel::prepareInterceptPreview,

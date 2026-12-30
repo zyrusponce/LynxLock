@@ -119,6 +119,11 @@ fun DisclosureScreen(
                 text = "After you continue, you can turn on the service in Android accessibility settings from Settings inside LynxLock.",
                 style = LynxText.meta,
             )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "If Android says the setting is restricted, open LynxLock app info, tap the menu, and choose Allow restricted settings first.",
+                style = LynxText.meta,
+            )
             Spacer(Modifier.height(20.dp))
         }
         Column(

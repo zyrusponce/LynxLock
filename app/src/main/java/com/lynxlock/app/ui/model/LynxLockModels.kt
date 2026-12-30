@@ -19,6 +19,42 @@ enum class StrictnessMode(val title: String, val description: String) {
 
 val LOCK_DURATION_OPTIONS = listOf(15, 30, 60, 480)
 
+/** Quick filters for the app picker. [ALL] matches every installed app. */
+enum class AppCategory(val label: String, val packages: Set<String>) {
+    ALL("All", emptySet()),
+    SOCIAL(
+        "Social",
+        setOf(
+            "com.facebook.katana",
+            "com.facebook.lite",
+            "com.facebook.orca",
+            "com.instagram.android",
+            "com.twitter.android",
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill",
+        ),
+    ),
+    VIDEO(
+        "Video",
+        setOf(
+            "com.google.android.youtube",
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill",
+        ),
+    ),
+    BROWSERS(
+        "Browsers",
+        setOf(
+            "com.android.chrome",
+            "org.mozilla.firefox",
+            "com.brave.browser",
+            "com.microsoft.emmx",
+            "com.opera.browser",
+            "com.sec.android.app.sbrowser",
+        ),
+    ),
+}
+
 /** Short label for a timed lock duration in minutes (8 hours reads as overnight). */
 fun formatLockDuration(minutes: Int): String = when (minutes) {
     480 -> "Overnight"

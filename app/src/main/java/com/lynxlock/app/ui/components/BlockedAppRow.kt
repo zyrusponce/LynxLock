@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lynxlock.app.BuildConfig
 import com.lynxlock.app.ui.model.BlockableApp
 import com.lynxlock.app.ui.theme.AmberContainer
 import com.lynxlock.app.ui.theme.AmberOnPrimary
@@ -121,7 +122,7 @@ fun BlockedAppRow(
                     containerColor = AmberContainer,
                     borderColor = null,
                 )
-            } else {
+            } else if (BuildConfig.DEBUG) {
                 Text(
                     text = app.packageName,
                     style = LynxText.code,
