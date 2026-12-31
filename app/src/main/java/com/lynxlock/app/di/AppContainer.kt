@@ -5,7 +5,9 @@ import com.lynxlock.app.data.datastore.LockStateDataStore
 import com.lynxlock.app.data.importer.DocumentImportManager
 import com.lynxlock.app.data.local.LynxLockDatabase
 import com.lynxlock.app.data.remote.LocalOnlyRemoteSync
+import com.lynxlock.app.data.remote.NetworkConnectivityObserver
 import com.lynxlock.app.data.remote.RemoteSyncDataSource
+import com.lynxlock.app.data.remote.ai.AiDeckApiClient
 import com.lynxlock.app.data.repository.InstalledAppsRepository
 import com.lynxlock.app.data.repository.ReviewerRepository
 import com.lynxlock.app.data.repository.SessionRepository
@@ -31,6 +33,8 @@ class AppContainer(context: Context) {
     val sessionRepository = SessionRepository(database.sessionLogDao())
     val installedAppsRepository = InstalledAppsRepository(appContext)
     val documentImportManager = DocumentImportManager(appContext)
+    val connectivityObserver = NetworkConnectivityObserver(appContext)
+    val aiDeckApiClient = AiDeckApiClient()
     val emergencyPassPolicy = EmergencyPassPolicy()
     val remoteSync: RemoteSyncDataSource = LocalOnlyRemoteSync()
     val lockTimerState = LockTimerState()

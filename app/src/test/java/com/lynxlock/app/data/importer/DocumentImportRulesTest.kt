@@ -36,8 +36,16 @@ class DocumentImportRulesTest {
             SourceKind.IMAGE,
             (DocumentImportRules.classify(DocumentImportRules.MIME_WEBP, "scan.webp") as SourceClassification.Supported).kind,
         )
-        val textFile = DocumentImportRules.classify("text/plain", "notes.txt") as SourceClassification.Rejected
-        assertEquals(ImportErrorCode.UNSUPPORTED_MIME_TYPE, textFile.code)
+        assertEquals(
+            SourceKind.TEXT,
+            (DocumentImportRules.classify("text/plain", "notes.txt") as SourceClassification.Supported).kind,
+        )
+        assertEquals(
+            SourceKind.TEXT,
+            (DocumentImportRules.classify(DocumentImportRules.MIME_MARKDOWN, "notes.md") as SourceClassification.Supported).kind,
+        )
+        val zipFile = DocumentImportRules.classify("application/zip", "notes.zip") as SourceClassification.Rejected
+        assertEquals(ImportErrorCode.UNSUPPORTED_MIME_TYPE, zipFile.code)
     }
 
     @Test

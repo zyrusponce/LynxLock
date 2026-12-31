@@ -102,7 +102,10 @@ fun LynxLockNavGraph(
         composable(LynxRoutes.IMPORT) {
             ImportReviewerScreen(
                 state = state,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    viewModel.discardAiDraft()
+                    navController.popBackStack()
+                },
                 onSaveReviewer = { title, rawText, chunkSize ->
                     viewModel.saveReviewer(title, rawText, chunkSize)
                 },
@@ -112,6 +115,9 @@ fun LynxLockNavGraph(
                     }
                 },
                 onImportFile = viewModel::importDocument,
+                onAiImport = viewModel::importWithAi,
+                onConsumeAiExtractedDeck = viewModel::consumeAiExtractedDeck,
+                onClearAiImportError = viewModel::clearAiImportError,
                 onCancelImport = viewModel::cancelDocumentImport,
                 onConsumeImportedDocument = viewModel::consumeImportedDocument,
                 onClearImportError = viewModel::clearImportError,

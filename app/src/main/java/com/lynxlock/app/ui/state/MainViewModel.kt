@@ -10,6 +10,9 @@ import com.lynxlock.app.data.MockLynxLockData
 import com.lynxlock.app.data.QuizEngine
 import com.lynxlock.app.data.datastore.PersistedLockState
 import com.lynxlock.app.data.importer.LynxResult
+import com.lynxlock.app.data.remote.ai.AiDeckResult
+import com.lynxlock.app.data.remote.ai.ExtractedDeckDto
+import com.lynxlock.app.data.remote.ai.toEditableText
 import com.lynxlock.app.data.share.ReviewerShareCodec
 import com.lynxlock.app.domain.engine.EmergencyPassPolicy
 import com.lynxlock.app.domain.engine.LockGuards
@@ -45,6 +48,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var persisted = PersistedLockState()
     private var importJob: Job? = null
+    private var aiImportJob: Job? = null
+    private var pendingAiDeck: ExtractedDeckDto? = null
+    private var pendingAiDeckText: String? = null
 
     private fun update(transform: (MainUiState) -> MainUiState) {
         _uiState.value = transform(_uiState.value)
@@ -78,6 +84,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launch {
                 container.documentImportManager.progress.collect { progress ->
                     update { it.copy(importProgress = progress) }
+                }
+            }
+            launch {
+                container.connectivityObserver.isOnline.collect { online ->
+                    update { it.copy(isOnline = online) }
                 }
             }
         }
@@ -589,11 +600,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // endregion
 
+    // region AI import
+
+    fun importWithAi(rawText: String) {
+        aiImportJob?.cancel()
+        pendingAiDeck = null
+        pendingAiDeckText = null
+        update { it.copy(aiImportInProgress = true, aiImportError = null, aiExtractedDeck = null) }
+        aiImportJob = viewModelScope.launch {
+            when (val result = container.aiDeckApiClient.extractDeck(rawText)) {
+                is AiDeckResult.Success -> {
+                    pendingAiDeck = result.deck
+                    pendingAiDeckText = result.deck.toEditableText()
+                    update { it.copy(aiImportInProgress = false, aiExtractedDeck = result.deck) }
+                }
+                is AiDeckResult.Error -> update {
+                    it.copy(aiImportInProgress = false, aiImportError = result.message)
+                }
+            }
+        }
+    }
+
+    fun consumeAiExtractedDeck() = update { it.copy(aiExtractedDeck = null) }
+
+    fun clearAiImportError() = update { it.copy(aiImportError = null) }
+
+    /** Clears any pending AI deck when the user leaves or restarts the import screen. */
+    fun discardAiDraft() {
+        aiImportJob?.cancel()
+        aiImportJob = null
+        pendingAiDeck = null
+        pendingAiDeckText = null
+        update { it.copy(aiImportInProgress = false, aiImportError = null, aiExtractedDeck = null) }
+    }
+
+    // endregion
+
     // region Document import
 
     fun importDocument(uri: Uri) {
         importJob?.cancel()
-        update { it.copy(importError = null, importedDocument = null) }
+        aiImportJob?.cancel()
+        aiImportJob = null
+        pendingAiDeck = null
+        pendingAiDeckText = null
+        update {
+            it.copy(
+                importError = null,
+                importedDocument = null,
+                aiImportInProgress = false,
+                aiImportError = null,
+                aiExtractedDeck = null,
+            )
+        }
         importJob = viewModelScope.launch {
             when (val result = container.documentImportManager.extractText(uri, null)) {
                 is LynxResult.Ok -> update { it.copy(importedDocument = result.value) }
@@ -619,11 +678,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveReviewer(title: String, rawText: String, chunkSize: Int): String? {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return null
+        val aiDeck = pendingAiDeck?.takeIf { rawText == pendingAiDeckText }
         val created: Reviewer = runBlocking(Dispatchers.IO) {
-            container.reviewerRepository.createReviewer(cleanTitle, rawText, chunkSize)
+            if (aiDeck != null) {
+                container.reviewerRepository.saveExtractedDeck(cleanTitle, rawText, chunkSize, aiDeck)
+            } else {
+                container.reviewerRepository.createReviewer(cleanTitle, rawText, chunkSize)
+            }
         } ?: return null
+        aiImportJob?.cancel()
+        aiImportJob = null
+        pendingAiDeck = null
+        pendingAiDeckText = null
         update { state ->
-            state.copy(reviewers = listOf(created) + state.reviewers.filter { it.id != created.id })
+            state.copy(
+                reviewers = listOf(created) + state.reviewers.filter { it.id != created.id },
+                aiImportInProgress = false,
+                aiImportError = null,
+                aiExtractedDeck = null,
+            )
         }
         return created.id
     }

@@ -9,6 +9,7 @@ import com.lynxlock.app.data.local.entity.RecallItemEntity
 import com.lynxlock.app.data.local.entity.ReviewerChunkEntity
 import com.lynxlock.app.data.local.entity.ReviewerEntity
 import com.lynxlock.app.data.parser.VerbatimReviewerParser
+import com.lynxlock.app.data.remote.ai.ExtractedDeckDto
 import com.lynxlock.app.data.share.ReviewerShareChunk
 import com.lynxlock.app.data.share.ReviewerShareItem
 import com.lynxlock.app.data.share.ReviewerSharePayload
@@ -66,6 +67,72 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
         val now = System.currentTimeMillis()
         return database.withTransaction {
             insertParsedReviewer(title.trim(), sourceText, chunkSize, now)
+        }
+    }
+
+    /**
+     * Saves an AI-extracted deck as one Room reviewer, keeping the AI chunk grouping. All inserts
+     * run in a single transaction so a partial deck is never left behind.
+     */
+    suspend fun saveExtractedDeck(
+        title: String,
+        sourceText: String,
+        chunkSize: Int,
+        deck: ExtractedDeckDto,
+    ): Reviewer? {
+        val cleanTitle = title.trim().ifEmpty { deck.title.trim() }
+        if (cleanTitle.isEmpty()) return null
+        val cleanChunks = deck.chunks.map { chunk ->
+            chunk.cards.mapNotNull { card ->
+                val term = card.term.trim()
+                val definition = card.definition.trim()
+                if (term.isEmpty() || definition.isEmpty()) null else term to definition
+            }
+        }.filter { it.isNotEmpty() }
+        if (cleanChunks.isEmpty()) return null
+
+        val now = System.currentTimeMillis()
+        return database.withTransaction {
+            val reviewerId = dao.insertReviewer(
+                ReviewerEntity(
+                    title = cleanTitle,
+                    sourceText = sourceText,
+                    chunkSize = chunkSize,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+            val uiChunks = cleanChunks.mapIndexed { position, cards ->
+                val chunkId = dao.insertChunk(
+                    ReviewerChunkEntity(reviewerId = reviewerId, orderIndex = position)
+                )
+                val entities = cards.map { (term, definition) ->
+                    RecallItemEntity(
+                        chunkId = chunkId,
+                        prompt = term,
+                        exactAnswer = definition,
+                    )
+                }
+                val itemIds = dao.insertItems(entities)
+                Chunk(
+                    id = chunkId.toString(),
+                    index = position,
+                    items = entities.mapIndexed { index, entity ->
+                        StudyItem(
+                            id = itemIds[index].toString(),
+                            term = entity.prompt,
+                            definition = entity.exactAnswer,
+                        )
+                    },
+                )
+            }
+            Reviewer(
+                id = reviewerId.toString(),
+                title = cleanTitle,
+                chunkSize = chunkSize,
+                items = uiChunks.flatMap { it.items },
+                chunks = uiChunks,
+            )
         }
     }
 

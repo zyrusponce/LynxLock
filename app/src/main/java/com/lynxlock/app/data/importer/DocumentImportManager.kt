@@ -70,6 +70,16 @@ class DocumentImportManager(
                         usedOcr = false,
                     )
 
+                    SourceKind.TEXT -> RawExtraction(
+                        text = openStream(uri).use { input ->
+                            LimitedInputStream(input, DocumentImportRules.MAX_DOCUMENT_BYTES)
+                                .bufferedReader(Charsets.UTF_8)
+                                .readText()
+                        },
+                        pageCount = 1,
+                        usedOcr = false,
+                    )
+
                     SourceKind.IMAGE -> {
                         _progress.value = ImportProgress.ScanningPage(1, 1)
                         val text = openStream(uri).use { input -> imageOcrExtractor.extract(input) }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +43,9 @@ import androidx.compose.ui.unit.sp
 import com.lynxlock.app.data.ReviewerParser
 import com.lynxlock.app.data.importer.DocumentImportRules
 import com.lynxlock.app.data.importer.ImportProgress
+import com.lynxlock.app.data.remote.ai.AI_MAX_RAW_TEXT_CHARS
+import com.lynxlock.app.data.remote.ai.cardCount
+import com.lynxlock.app.data.remote.ai.toEditableText
 import com.lynxlock.app.ui.components.LynxChoiceChip
 import com.lynxlock.app.ui.components.LynxPrimaryButton
 import com.lynxlock.app.ui.components.LynxProgressBar
@@ -70,6 +74,9 @@ private val IMPORT_PICKER_MIME_TYPES = arrayOf(
     DocumentImportRules.MIME_PDF,
     DocumentImportRules.MIME_DOCX,
     DocumentImportRules.MIME_PPTX,
+    DocumentImportRules.MIME_TXT,
+    DocumentImportRules.MIME_MARKDOWN,
+    DocumentImportRules.MIME_MARKDOWN_ALT,
     DocumentImportRules.MIME_JPEG,
     DocumentImportRules.MIME_PNG,
     DocumentImportRules.MIME_WEBP,
@@ -84,6 +91,9 @@ fun ImportReviewerScreen(
     onSaveReviewer: (title: String, rawText: String, chunkSize: Int) -> String?,
     onOpenSetup: (reviewerId: String) -> Unit,
     onImportFile: (Uri) -> Unit,
+    onAiImport: (String) -> Unit,
+    onConsumeAiExtractedDeck: () -> Unit,
+    onClearAiImportError: () -> Unit,
     onCancelImport: () -> Unit,
     onConsumeImportedDocument: () -> Unit,
     onClearImportError: () -> Unit,
@@ -121,10 +131,29 @@ fun ImportReviewerScreen(
             onClearImportError()
         }
     }
+    val aiExtractedDeck = state.aiExtractedDeck
+    LaunchedEffect(aiExtractedDeck) {
+        if (aiExtractedDeck != null) {
+            title = aiExtractedDeck.title.trim()
+            rawText = aiExtractedDeck.toEditableText()
+            previewTab = 0
+            val cards = aiExtractedDeck.cardCount
+            val chunkCount = aiExtractedDeck.chunks.size
+            notify("AI built $cards cards in $chunkCount chunks. Review and edit before saving.")
+            onConsumeAiExtractedDeck()
+        }
+    }
+    val aiImportError = state.aiImportError
+    LaunchedEffect(aiImportError) {
+        if (aiImportError != null) {
+            notify(aiImportError)
+            onClearAiImportError()
+        }
+    }
 
     val items = remember(rawText) { ReviewerParser.parseItems(rawText, PREVIEW_ID) }
     val chunks = remember(items, chunkSize) { ReviewerParser.chunkItems(PREVIEW_ID, items, chunkSize) }
-    val canSave = !importInProgress && title.isNotBlank() && items.isNotEmpty()
+    val canSave = !importInProgress && !state.aiImportInProgress && title.isNotBlank() && items.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -173,7 +202,7 @@ fun ImportReviewerScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "PDF, DOCX, PPTX, JPG, PNG, or WebP. Files stay on this phone.",
+                text = "PDF, DOCX, PPTX, TXT, MD, JPG, PNG, or WebP. Files stay on this phone.",
                 style = LynxText.meta,
             )
             val progressLabel = state.importProgress.label()
@@ -183,6 +212,38 @@ fun ImportReviewerScreen(
                     label = progressLabel,
                     progress = state.importProgress,
                     onCancel = onCancelImport,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            val tooLongForAi = rawText.trim().length > AI_MAX_RAW_TEXT_CHARS
+            val aiHelper = when {
+                !state.isOnline -> "Internet needed for AI import"
+                rawText.isBlank() -> "Paste or import notes first, then tap AI Import."
+                tooLongForAi -> "Notes are too long for AI import (max 14,000 characters). Shorten them first."
+                else -> "AI builds cards from your notes once. Study stays offline after saving."
+            }
+            LynxSecondaryButton(
+                text = if (state.aiImportInProgress) "Extracting cards with AI…" else "AI Import",
+                onClick = { if (!state.aiImportInProgress) onAiImport(rawText) },
+                enabled = state.isOnline && rawText.isNotBlank() && !tooLongForAi &&
+                    !state.aiImportInProgress && !importInProgress,
+                leadingIcon = Icons.Rounded.AutoAwesome,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = aiHelper,
+                style = LynxText.meta,
+                color = if (!state.isOnline || tooLongForAi) FocusAmber else TextSecondary,
+            )
+            if (state.aiImportInProgress) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                    color = FocusAmber,
+                    trackColor = BorderSubtle,
                 )
             }
             Spacer(Modifier.height(12.dp))

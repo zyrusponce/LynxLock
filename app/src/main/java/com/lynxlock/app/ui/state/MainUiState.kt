@@ -2,6 +2,7 @@ package com.lynxlock.app.ui.state
 
 import com.lynxlock.app.data.importer.ExtractedDocument
 import com.lynxlock.app.data.importer.ImportProgress
+import com.lynxlock.app.data.remote.ai.ExtractedDeckDto
 import com.lynxlock.app.ui.model.BlockableApp
 import com.lynxlock.app.ui.model.Chunk
 import com.lynxlock.app.ui.model.Reviewer
@@ -24,6 +25,10 @@ data class MainUiState(
     val importProgress: ImportProgress = ImportProgress.Idle,
     val importedDocument: ExtractedDocument? = null,
     val importError: String? = null,
+    val isOnline: Boolean = false,
+    val aiImportInProgress: Boolean = false,
+    val aiExtractedDeck: ExtractedDeckDto? = null,
+    val aiImportError: String? = null,
 ) {
     val totalChunks: Int get() = reviewers.sumOf { it.chunks.size }
     val masteredChunks: Int get() = reviewers.sumOf { reviewer -> reviewer.chunks.count { it.mastered } }

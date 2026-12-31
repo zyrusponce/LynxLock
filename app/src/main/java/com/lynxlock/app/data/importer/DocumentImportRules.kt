@@ -2,7 +2,7 @@ package com.lynxlock.app.data.importer
 
 import java.util.Locale
 
-internal enum class SourceKind { PDF, DOCX, PPTX, IMAGE }
+internal enum class SourceKind { PDF, DOCX, PPTX, IMAGE, TEXT }
 
 internal sealed interface SourceClassification {
     data class Supported(val kind: SourceKind) : SourceClassification
@@ -18,6 +18,9 @@ internal object DocumentImportRules {
     const val MIME_PDF = "application/pdf"
     const val MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     const val MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    const val MIME_TXT = "text/plain"
+    const val MIME_MARKDOWN = "text/markdown"
+    const val MIME_MARKDOWN_ALT = "text/x-markdown"
     const val MIME_JPEG = "image/jpeg"
     const val MIME_PNG = "image/png"
     const val MIME_WEBP = "image/webp"
@@ -29,6 +32,9 @@ internal object DocumentImportRules {
         MIME_PDF,
         MIME_DOCX,
         MIME_PPTX,
+        MIME_TXT,
+        MIME_MARKDOWN,
+        MIME_MARKDOWN_ALT,
         MIME_JPEG,
         MIME_PNG,
         MIME_WEBP,
@@ -59,7 +65,7 @@ internal object DocumentImportRules {
         } else {
             SourceClassification.Rejected(
                 ImportErrorCode.UNSUPPORTED_MIME_TYPE,
-                "This file type is not supported. Import a PDF, DOCX, PPTX, JPG, PNG, or WebP file.",
+                "This file type is not supported. Import a PDF, DOCX, PPTX, TXT, MD, JPG, PNG, or WebP file.",
             )
         }
     }
@@ -106,6 +112,7 @@ internal object DocumentImportRules {
         MIME_PDF -> SourceKind.PDF
         MIME_DOCX -> SourceKind.DOCX
         MIME_PPTX -> SourceKind.PPTX
+        MIME_TXT, MIME_MARKDOWN, MIME_MARKDOWN_ALT -> SourceKind.TEXT
         MIME_JPEG, MIME_PNG, MIME_WEBP -> SourceKind.IMAGE
         else -> null
     }
@@ -114,6 +121,7 @@ internal object DocumentImportRules {
         "pdf" -> SourceKind.PDF
         "docx" -> SourceKind.DOCX
         "pptx" -> SourceKind.PPTX
+        "txt", "md", "markdown" -> SourceKind.TEXT
         "jpg", "jpeg", "png", "webp" -> SourceKind.IMAGE
         else -> null
     }

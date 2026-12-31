@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val aiProxyUrl = providers.gradleProperty("LYNXLOCK_AI_PROXY_URL")
+    .orNull
+    ?.trim()
+    .orEmpty()
+
 android {
     namespace = "com.lynxlock.app"
     compileSdk = 36
@@ -16,6 +21,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "AI_PROXY_URL", "\"${aiProxyUrl.replace("\"", "\\\"")}\"")
     }
 
     buildTypes {
@@ -67,6 +73,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     implementation(libs.pdfbox.android)
     implementation(libs.play.services.mlkit.text.recognition)
     implementation(libs.kotlinx.coroutines.play.services)
