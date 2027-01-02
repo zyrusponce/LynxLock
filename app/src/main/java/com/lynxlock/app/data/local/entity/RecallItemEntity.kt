@@ -25,4 +25,6 @@ data class RecallItemEntity(
     val alternateAnswersJson: String = "[]",
     val difficulty: Int = 1,
     val missCount: Int = 0,
+    /** AI-written question wording as JSON; null for manually typed or edited cards. */
+    val aiQuizJson: String? = null,
 )

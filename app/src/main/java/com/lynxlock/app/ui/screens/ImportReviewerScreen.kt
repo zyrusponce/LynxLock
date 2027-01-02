@@ -139,7 +139,7 @@ fun ImportReviewerScreen(
             previewTab = 0
             val cards = aiExtractedDeck.cardCount
             val chunkCount = aiExtractedDeck.chunks.size
-            notify("AI built $cards cards in $chunkCount chunks. Review and edit before saving.")
+            notify("AI wrote a quiz for $cards cards. Review before saving; edited cards lose their AI questions.")
             onConsumeAiExtractedDeck()
         }
     }
@@ -217,13 +217,13 @@ fun ImportReviewerScreen(
             Spacer(Modifier.height(12.dp))
             val tooLongForAi = rawText.trim().length > AI_MAX_RAW_TEXT_CHARS
             val aiHelper = when {
-                !state.isOnline -> "Internet needed for AI import"
-                rawText.isBlank() -> "Paste or import notes first, then tap AI Import."
-                tooLongForAi -> "Notes are too long for AI import (max 14,000 characters). Shorten them first."
-                else -> "AI builds cards from your notes once. Study stays offline after saving."
+                !state.isOnline -> "Internet needed to generate a quiz"
+                rawText.isBlank() -> "Paste or import notes first, then tap Generate Quiz with AI."
+                tooLongForAi -> "Notes are too long for the AI (max 14,000 characters). Shorten them first."
+                else -> "AI writes the cards and quiz questions once. Quizzes stay offline after saving."
             }
             LynxSecondaryButton(
-                text = if (state.aiImportInProgress) "Extracting cards with AI…" else "AI Import",
+                text = if (state.aiImportInProgress) "AI is writing your quiz…" else "Generate Quiz with AI",
                 onClick = { if (!state.aiImportInProgress) onAiImport(rawText) },
                 enabled = state.isOnline && rawText.isNotBlank() && !tooLongForAi &&
                     !state.aiImportInProgress && !importInProgress,

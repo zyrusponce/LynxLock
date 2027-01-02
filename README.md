@@ -17,11 +17,11 @@ Built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and kotlinx.ser
 - Export and import reviewers as versioned JSON (`schemaVersion = 1`).
 - Seeds two sample reviewers: "BSIT — SQL Joins & Normalization" and "OS — Process Scheduling".
 
-## AI Import (optional, online once)
+## Generate Quiz with AI (optional, online once)
 
-Feed the Lynx can send clean note text to a Cloudflare Worker that holds the Groq API key. The Worker returns a strict JSON deck (title, chunks of 4–7 cards, each with 3 distractors). The review screen pre-fills the title and cards; after you tap **Save & Setup Lock-In**, the deck is stored in Room and all quizzes and lock-ins run offline.
+Feed the Lynx can send clean note text to a Cloudflare Worker that holds the Groq API key. The Worker returns a strict JSON deck (title, chunks of 4–7 cards, each with 3 distractors and AI-written identification, fill-in-the-blank, and scenario questions). The review screen pre-fills the title and cards; after you tap **Save & Setup Lock-In**, the deck is stored in Room and all quizzes and lock-ins run offline.
 
-Text is extracted on the phone first: TXT/MD, PDF (PDFBox), and images (ML Kit OCR). Notes must be 20–14,000 characters per AI Import.
+Text is extracted on the phone first: TXT/MD, PDF (PDFBox), and images (ML Kit OCR). Notes must be 20–14,000 characters per generation.
 
 The Worker `lynxlock-ai-proxy` is deployed at `https://lynxlock-ai-proxy.zyrusponce02.workers.dev` and holds the `GROQ_API_KEY` secret in Cloudflare. The URL is set in `gradle.properties`:
 
@@ -38,7 +38,7 @@ npx wrangler secret put GROQ_API_KEY
 npx wrangler deploy
 ```
 
-See `worker/lynxlock-ai-proxy/README.md` for details. Without internet, only the AI Import button is disabled; manual `Term - Definition` entry still works.
+See `worker/lynxlock-ai-proxy/README.md` for details. Without internet, only the Generate Quiz with AI button is disabled; manual `Term - Definition` entry still works.
 
 ## Setup
 

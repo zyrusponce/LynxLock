@@ -725,7 +725,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (aiDeck != null) {
                 container.reviewerRepository.saveExtractedDeck(cleanTitle, rawText, chunkSize, aiDeck)
             } else {
-                container.reviewerRepository.createReviewer(cleanTitle, rawText, chunkSize)
+                container.reviewerRepository.createReviewer(cleanTitle, rawText, chunkSize, pendingAiDeck)
             }
         } ?: return null
         aiImportJob?.cancel()

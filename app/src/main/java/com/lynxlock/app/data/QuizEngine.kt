@@ -7,11 +7,13 @@ import com.lynxlock.app.ui.model.StudyItem
 import kotlin.random.Random
 
 /**
- * Deterministic closed-book quiz builder. No AI rewriting: every prompt, choice, and expected
- * answer comes straight from the student's own text. Grading lives in [QuizGrader].
+ * Closed-book quiz builder. Uses the AI-written question wording stored on a card when it is
+ * usable, and otherwise builds from the student's own text. Expected answers are always the
+ * card's term. Runs offline; grading lives in [QuizGrader].
  */
 object QuizEngine {
 
+    private const val BLANK = "________"
     private val parenthetical = Regex("""\s*\([^)]*\)""")
 
     /**
@@ -37,12 +39,16 @@ object QuizEngine {
                         itemNumber = originalIndex + 1,
                         term = item.term,
                         mode = QuestionMode.IDENTIFICATION,
-                        prompt = item.definition,
+                        prompt = item.aiQuiz?.identification
+                            ?.takeIf { it.isNotBlank() && !leaks(it, item.term) }
+                            ?: item.definition,
                         helper = "Identify the term described.",
                         expectedAnswer = item.term,
                     )
                     1 -> {
-                        val masked = maskTerm(item.term, item.definition)
+                        val masked = item.aiQuiz?.blank
+                            ?.takeIf { BLANK in it && !leaks(it, item.term) }
+                            ?: maskTerm(item.term, item.definition)
                         QuizQuestion(
                             id = "${item.id}-blank",
                             itemId = item.id,
@@ -59,13 +65,20 @@ object QuizEngine {
                         )
                     }
                     else -> {
-                        val distractors = distractorPool.asSequence()
+                        val aiScenario = item.aiQuiz?.scenario
+                            ?.takeIf { it.isNotBlank() && !leaks(it, item.term) }
+                        val aiDistractors = item.aiQuiz?.distractors.orEmpty()
+                            .filter { it.isNotBlank() && !it.equals(item.term, ignoreCase = true) }
+                            .distinct()
+                        val deckTerms = distractorPool.asSequence()
                             .filter { it.id != item.id && it.term != item.term }
                             .map { it.term }
                             .distinct()
                             .sorted()
                             .toList()
                             .shuffled(Random(seed + originalIndex * 31 + 7))
+                        val distractors = (aiDistractors + deckTerms)
+                            .distinctBy { it.lowercase() }
                             .take(3)
                         val choices = (distractors + item.term).shuffled(Random(seed + originalIndex * 17 + 3))
                         QuizQuestion(
@@ -74,8 +87,8 @@ object QuizEngine {
                             itemNumber = originalIndex + 1,
                             term = item.term,
                             mode = QuestionMode.SCENARIO_CHECK,
-                            prompt = "Which term matches this description?",
-                            helper = item.definition,
+                            prompt = aiScenario ?: "Which term matches this description?",
+                            helper = if (aiScenario != null) "Pick the best answer." else item.definition,
                             expectedAnswer = item.term,
                             choices = choices,
                             correctChoiceIndex = choices.indexOf(item.term),
@@ -84,6 +97,13 @@ object QuizEngine {
                 }
             }
         return questions.shuffled(Random(seed))
+    }
+
+    /** True when AI wording gives the answer away. */
+    private fun leaks(text: String, term: String): Boolean {
+        val core = term.replace(parenthetical, "").trim().ifEmpty { term }
+        val word = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(core)}(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        return word.containsMatchIn(text)
     }
 
     private fun maskTerm(term: String, definition: String): String? {

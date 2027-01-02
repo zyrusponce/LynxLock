@@ -10,9 +10,11 @@ import com.lynxlock.app.data.local.entity.ReviewerChunkEntity
 import com.lynxlock.app.data.local.entity.ReviewerEntity
 import com.lynxlock.app.data.parser.VerbatimReviewerParser
 import com.lynxlock.app.data.remote.ai.ExtractedDeckDto
+import com.lynxlock.app.data.remote.ai.toAiQuiz
 import com.lynxlock.app.data.share.ReviewerShareChunk
 import com.lynxlock.app.data.share.ReviewerShareItem
 import com.lynxlock.app.data.share.ReviewerSharePayload
+import com.lynxlock.app.ui.model.AiQuiz
 import com.lynxlock.app.ui.model.CardEdit
 import com.lynxlock.app.ui.model.Chunk
 import com.lynxlock.app.ui.model.Reviewer
@@ -22,12 +24,22 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+private val aiQuizReader = Json { ignoreUnknownKeys = true }
+
+private fun decodeAiQuiz(raw: String?): AiQuiz? =
+    raw?.let { runCatching { aiQuizReader.decodeFromString<AiQuiz>(it) }.getOrNull() }
+
 /** Maps Room entities to the immutable UI models, keyed by numeric Room IDs as strings. */
 fun ChunkWithItems.toUiChunk(): Chunk = Chunk(
     id = chunk.id.toString(),
     index = chunk.orderIndex,
     items = items.sortedBy { it.id }.map { item ->
-        StudyItem(id = item.id.toString(), term = item.prompt, definition = item.exactAnswer)
+        StudyItem(
+            id = item.id.toString(),
+            term = item.prompt,
+            definition = item.exactAnswer,
+            aiQuiz = decodeAiQuiz(item.aiQuizJson),
+        )
     },
     mastered = chunk.masteredAt != null,
 )
@@ -62,12 +74,18 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
         }
     }
 
-    suspend fun createReviewer(title: String, sourceText: String, chunkSize: Int): Reviewer? {
+    /** [aiDeck] supplies AI questions for the cards whose term and definition are unchanged. */
+    suspend fun createReviewer(
+        title: String,
+        sourceText: String,
+        chunkSize: Int,
+        aiDeck: ExtractedDeckDto? = null,
+    ): Reviewer? {
         val items = VerbatimReviewerParser.parse(sourceText)
         if (items.isEmpty()) return null
         val now = System.currentTimeMillis()
         return database.withTransaction {
-            insertParsedReviewer(title.trim(), sourceText, chunkSize, now)
+            insertParsedReviewer(title.trim(), sourceText, chunkSize, now, aiDeck)
         }
     }
 
@@ -87,7 +105,7 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
             chunk.cards.mapNotNull { card ->
                 val term = card.term.trim()
                 val definition = card.definition.trim()
-                if (term.isEmpty() || definition.isEmpty()) null else term to definition
+                if (term.isEmpty() || definition.isEmpty()) null else Triple(term, definition, card.toAiQuiz())
             }
         }.filter { it.isNotEmpty() }
         if (cleanChunks.isEmpty()) return null
@@ -107,11 +125,12 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
                 val chunkId = dao.insertChunk(
                     ReviewerChunkEntity(reviewerId = reviewerId, orderIndex = position)
                 )
-                val entities = cards.map { (term, definition) ->
+                val entities = cards.map { (term, definition, quiz) ->
                     RecallItemEntity(
                         chunkId = chunkId,
                         prompt = term,
                         exactAnswer = definition,
+                        aiQuizJson = json.encodeToString(quiz),
                     )
                 }
                 val itemIds = dao.insertItems(entities)
@@ -123,6 +142,7 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
                             id = itemIds[index].toString(),
                             term = entity.prompt,
                             definition = entity.exactAnswer,
+                            aiQuiz = decodeAiQuiz(entity.aiQuizJson),
                         )
                     },
                 )
@@ -231,7 +251,10 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
         sourceText: String,
         chunkSize: Int,
         timestamp: Long,
+        aiDeck: ExtractedDeckDto? = null,
     ): Reviewer {
+        val aiCards = aiDeck?.chunks.orEmpty().flatMap { it.cards }
+            .associateBy { it.term.cardKey() to it.definition.cardKey() }
         val parsed = VerbatimReviewerParser.parse(sourceText)
         val chunks = VerbatimReviewerParser.chunk(parsed, chunkSize)
         val reviewerId = dao.insertReviewer(
@@ -252,6 +275,8 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
                     chunkId = chunkId,
                     prompt = item.prompt,
                     exactAnswer = item.exactAnswer,
+                    aiQuizJson = aiCards[item.prompt.cardKey() to item.exactAnswer.cardKey()]
+                        ?.let { json.encodeToString(it.toAiQuiz()) },
                 )
             }
             val itemIds = dao.insertItems(entities)
@@ -263,6 +288,7 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
                         id = itemIds[index].toString(),
                         term = entity.prompt,
                         definition = entity.exactAnswer,
+                        aiQuiz = decodeAiQuiz(entity.aiQuizJson),
                     )
                 },
             )
@@ -275,6 +301,8 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
             chunks = uiChunks,
         )
     }
+
+    private fun String.cardKey(): String = trim().replace(Regex("""\s+"""), " ")
 
     private fun ReviewerSharePayload.toSourceText(): String =
         chunks.sortedBy { it.orderIndex }

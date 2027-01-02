@@ -1,5 +1,7 @@
 package com.lynxlock.app.ui.model
 
+import kotlinx.serialization.Serializable
+
 enum class LynxEyesState { NORMAL, TIMEOUT, DEEP_FOCUS, INTERCEPT, UNLOCKED }
 
 enum class StrictnessMode(val title: String, val description: String) {
@@ -74,6 +76,16 @@ data class StudyItem(
     val id: String,
     val term: String,
     val definition: String,
+    val aiQuiz: AiQuiz? = null,
+)
+
+/** Question wording written by the AI at generation time and stored for offline quizzes. */
+@Serializable
+data class AiQuiz(
+    val identification: String = "",
+    val blank: String = "",
+    val scenario: String = "",
+    val distractors: List<String> = emptyList(),
 )
 
 /** One card as edited in the saved-reviewer editor. */

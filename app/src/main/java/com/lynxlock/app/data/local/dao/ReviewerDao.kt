@@ -78,7 +78,7 @@ abstract class ReviewerDao {
 
     @Query(
         "UPDATE recall_items SET prompt = :prompt, exactAnswer = :exactAnswer, " +
-            "alternateAnswersJson = '[]' WHERE id = :itemId"
+            "alternateAnswersJson = '[]', aiQuizJson = NULL WHERE id = :itemId"
     )
     abstract suspend fun updateRecallItem(itemId: Long, prompt: String, exactAnswer: String)
 

@@ -62,13 +62,13 @@ class AiDeckApiClient(
         if (notes.length < AI_MIN_RAW_TEXT_CHARS) {
             return AiDeckResult.Error(
                 AiDeckErrorCode.TEXT_TOO_SHORT,
-                "Add more study notes before using AI import.",
+                "Add more study notes before generating a quiz.",
             )
         }
         if (notes.length > AI_MAX_RAW_TEXT_CHARS) {
             return AiDeckResult.Error(
                 AiDeckErrorCode.TEXT_TOO_LONG,
-                "Notes are too long for AI import (max 14,000 characters). Shorten them and try again.",
+                "Notes are too long for the AI (max 14,000 characters). Shorten them and try again.",
             )
         }
 
@@ -76,7 +76,7 @@ class AiDeckApiClient(
         if (url.isEmpty() || url.contains("YOUR-SUBDOMAIN", ignoreCase = true)) {
             return AiDeckResult.Error(
                 AiDeckErrorCode.NOT_CONFIGURED,
-                "AI import is not set up yet. Add your Worker URL in gradle.properties and rebuild.",
+                "Quiz generation is not set up yet. Add your Worker URL in gradle.properties and rebuild.",
             )
         }
 
@@ -89,7 +89,7 @@ class AiDeckApiClient(
         } catch (error: IllegalArgumentException) {
             return AiDeckResult.Error(
                 AiDeckErrorCode.NOT_CONFIGURED,
-                "AI import is not set up yet. Check the Worker URL and rebuild.",
+                "Quiz generation is not set up yet. Check the Worker URL and rebuild.",
             )
         }
 
@@ -103,7 +103,7 @@ class AiDeckApiClient(
             } catch (error: SocketTimeoutException) {
                 AiDeckResult.Error(
                     AiDeckErrorCode.TIMEOUT,
-                    "AI import took too long. Check your connection and try again.",
+                    "Quiz generation took too long. Check your connection and try again.",
                 )
             } catch (error: UnknownHostException) {
                 AiDeckResult.Error(AiDeckErrorCode.NO_INTERNET, "No internet connection. Connect and try again.")
@@ -155,7 +155,7 @@ class AiDeckApiClient(
             )
             else -> AiDeckResult.Error(
                 AiDeckErrorCode.SERVER_ERROR,
-                serverMessage ?: "AI import failed. Try again in a moment.",
+                serverMessage ?: "Quiz generation failed. Try again in a moment.",
             )
         }
     }

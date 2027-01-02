@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lynxlock.app.data.local.dao.ReviewerDao
 import com.lynxlock.app.data.local.dao.SessionLogDao
 import com.lynxlock.app.data.local.entity.RecallItemEntity
@@ -18,7 +20,7 @@ import com.lynxlock.app.data.local.entity.SessionLogEntity
         RecallItemEntity::class,
         SessionLogEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class LynxLockDatabase : RoomDatabase() {
@@ -28,6 +30,12 @@ abstract class LynxLockDatabase : RoomDatabase() {
     abstract fun sessionLogDao(): SessionLogDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recall_items ADD COLUMN aiQuizJson TEXT")
+            }
+        }
+
         @Volatile
         private var instance: LynxLockDatabase? = null
 
@@ -37,7 +45,7 @@ abstract class LynxLockDatabase : RoomDatabase() {
                     context.applicationContext,
                     LynxLockDatabase::class.java,
                     "lynxlock.db",
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

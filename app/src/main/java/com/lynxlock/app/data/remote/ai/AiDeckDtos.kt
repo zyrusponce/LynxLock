@@ -1,5 +1,6 @@
 package com.lynxlock.app.data.remote.ai
 
+import com.lynxlock.app.ui.model.AiQuiz
 import kotlinx.serialization.Serializable
 
 const val AI_MAX_RAW_TEXT_CHARS = 14_000
@@ -22,6 +23,17 @@ data class ExtractedCardDto(
     val term: String,
     val definition: String,
     val distractors: List<String>,
+    // Defaults keep the app working against a Worker that has not been redeployed yet.
+    val identification: String = "",
+    val blank: String = "",
+    val scenario: String = "",
+)
+
+fun ExtractedCardDto.toAiQuiz(): AiQuiz = AiQuiz(
+    identification = identification.trim(),
+    blank = blank.trim(),
+    scenario = scenario.trim(),
+    distractors = distractors.map { it.trim() }.filter { it.isNotEmpty() },
 )
 
 @Serializable
