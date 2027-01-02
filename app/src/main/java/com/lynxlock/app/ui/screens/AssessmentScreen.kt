@@ -270,20 +270,19 @@ fun AssessmentScreen(
                     }
                 }
 
-                QuestionMode.VERBATIM_MATCH -> {
+                QuestionMode.IDENTIFICATION -> {
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text(
-                                text = "Type the definition from memory…",
+                                text = "Type the term",
                                 style = LynxText.body,
                                 color = TextSecondary,
                             )
                         },
-                        minLines = 3,
-                        maxLines = 6,
+                        singleLine = true,
                         enabled = feedback == null,
                         shape = ControlShape,
                         colors = lynxTextFieldColors(),
@@ -539,12 +538,12 @@ private fun PromptCard(question: QuizQuestion) {
             .padding(18.dp),
     ) {
         when (question.mode) {
-            QuestionMode.VERBATIM_MATCH -> {
-                Text(text = "DEFINE FROM MEMORY", style = LynxText.overline, color = FocusAmber)
+            QuestionMode.IDENTIFICATION -> {
+                Text(text = "IDENTIFY THE TERM", style = LynxText.overline, color = FocusAmber)
                 Spacer(Modifier.height(10.dp))
-                Text(text = question.prompt, style = LynxText.headline)
+                Text(text = question.prompt, style = LynxText.reviewerBody)
                 Spacer(Modifier.height(8.dp))
-                Text(text = question.helper, style = LynxText.body, color = TextSecondary)
+                Text(text = question.helper, style = LynxText.meta, color = TextSecondary)
             }
 
             QuestionMode.FILL_IN_THE_BLANK -> {

@@ -65,7 +65,7 @@ val CHUNK_SIZE_OPTIONS = listOf(5, 7, 10)
 const val PASSING_PERCENT = 80
 
 enum class QuestionMode(val label: String) {
-    VERBATIM_MATCH("Verbatim Match"),
+    IDENTIFICATION("Identification"),
     FILL_IN_THE_BLANK("Fill-in-the-Blank"),
     SCENARIO_CHECK("Scenario Check"),
 }

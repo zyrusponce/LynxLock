@@ -32,14 +32,14 @@ object QuizEngine {
             .map { (originalIndex, item) ->
                 when (originalIndex % 3) {
                     0 -> QuizQuestion(
-                        id = "${item.id}-verbatim",
+                        id = "${item.id}-identification",
                         itemId = item.id,
                         itemNumber = originalIndex + 1,
                         term = item.term,
-                        mode = QuestionMode.VERBATIM_MATCH,
-                        prompt = item.term,
-                        helper = "Write the definition from memory.",
-                        expectedAnswer = item.definition,
+                        mode = QuestionMode.IDENTIFICATION,
+                        prompt = item.definition,
+                        helper = "Identify the term described.",
+                        expectedAnswer = item.term,
                     )
                     1 -> {
                         val masked = maskTerm(item.term, item.definition)
@@ -99,7 +99,7 @@ object QuizEngine {
     fun grade(question: QuizQuestion, rawAnswer: String, selectedChoice: Int?): Boolean = when (question.mode) {
         QuestionMode.SCENARIO_CHECK -> QuizGrader.matchesChoice(selectedChoice, question.correctChoiceIndex)
         QuestionMode.FILL_IN_THE_BLANK -> QuizGrader.matchesTerm(rawAnswer, question.expectedAnswer)
-        QuestionMode.VERBATIM_MATCH -> QuizGrader.matchesAnswer(rawAnswer, question.expectedAnswer)
+        QuestionMode.IDENTIFICATION -> QuizGrader.matchesTerm(rawAnswer, question.expectedAnswer)
     }
 
     fun isPassing(correct: Int, total: Int): Boolean = QuizGrader.isPassing(correct, total)
