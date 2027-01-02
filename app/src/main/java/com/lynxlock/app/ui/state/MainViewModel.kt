@@ -29,6 +29,7 @@ import com.lynxlock.app.ui.model.SetupDraft
 import com.lynxlock.app.ui.model.StrictnessMode
 import com.lynxlock.app.ui.model.StudySession
 import com.lynxlock.app.ui.model.LOCK_DURATION_OPTIONS
+import com.lynxlock.app.ui.model.nextUnmasteredChunkAfter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -522,7 +523,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun finishSession(session: StudySession, passedCorrect: Int, passedTotal: Int) {
         val elapsedSeconds = ((SystemClock.elapsedRealtime() - session.startedAtElapsed) / 1000L).coerceAtLeast(0L)
         val reviewer = _uiState.value.reviewerById(session.reviewerId)
-        val nextChunkId = reviewer?.chunks?.getOrNull(session.chunkIndex + 1)?.id
+        val nextChunkId = reviewer?.nextUnmasteredChunkAfter(session.chunkIndex)?.id
         val outcome = SessionOutcome(
             masteredCount = session.chunk.items.size,
             totalCount = session.chunk.items.size,
@@ -575,15 +576,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Deep Focus only: moves to the next chunk (or re-studies this chunk on the last one)
-     * while the lock timer keeps running. The user is never stuck on the timer screen.
+     * Deep Focus only: moves to the next unmastered chunk (or re-studies this chunk when none
+     * remain) while the lock timer keeps running. The user is never stuck on the timer screen.
      */
     fun continueLearning(): Boolean {
         val state = _uiState.value
         val session = state.session ?: return false
         val outcome = session.outcome ?: return false
         val reviewer = state.reviewerById(outcome.reviewerId) ?: return false
-        val nextChunk = reviewer.chunks.getOrNull(session.chunkIndex + 1) ?: session.chunk
+        val nextChunk = reviewer.nextUnmasteredChunkAfter(session.chunkIndex) ?: session.chunk
         val chunkId = nextChunk.id.toLongOrNull() ?: return false
         val now = SystemClock.elapsedRealtime()
         update {
@@ -616,7 +617,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (isDeepFocusLockActive()) return false
         val outcome = session.outcome ?: return false
         val reviewer = state.reviewerById(outcome.reviewerId) ?: return false
-        val nextChunk = reviewer.chunks.getOrNull(outcome.chunkIndex + 1) ?: return false
+        val nextChunk = reviewer.nextUnmasteredChunkAfter(outcome.chunkIndex) ?: return false
         update {
             it.copy(
                 session = null,

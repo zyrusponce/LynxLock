@@ -13,6 +13,7 @@ import com.lynxlock.app.ui.model.LynxEyesState
 import com.lynxlock.app.ui.model.Reviewer
 import com.lynxlock.app.ui.model.SessionOutcome
 import com.lynxlock.app.ui.model.StrictnessMode
+import com.lynxlock.app.ui.model.nextUnmasteredChunkAfter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -93,7 +94,7 @@ fun PersistedLockState.restoredOutcome(reviewer: Reviewer, chunk: Chunk): Sessio
         elapsedSeconds = masteredElapsedSeconds,
         reviewerId = reviewer.id,
         chunkIndex = chunk.index,
-        nextChunkId = reviewer.chunks.getOrNull(chunk.index + 1)?.id,
+        nextChunkId = reviewer.nextUnmasteredChunkAfter(chunk.index)?.id,
     )
 }
 

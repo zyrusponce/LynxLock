@@ -97,6 +97,10 @@ data class Reviewer(
     val masteredItemCount: Int get() = chunks.filter { it.mastered }.sumOf { it.items.size }
 }
 
+/** First chunk after [chunkIndex] that is not mastered yet, or null when none remain. */
+fun Reviewer.nextUnmasteredChunkAfter(chunkIndex: Int): Chunk? =
+    chunks.drop(chunkIndex + 1).firstOrNull { !it.mastered }
+
 data class BlockableApp(
     val id: String,
     val name: String,
