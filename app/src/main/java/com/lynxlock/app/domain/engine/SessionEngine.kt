@@ -216,6 +216,33 @@ class SessionEngine(
     }
 
     /**
+     * Keeps the active lock timer and returns to STUDYING for a new chunk, so a Deep Focus user
+     * who passed early can keep learning instead of waiting on the complete screen.
+     */
+    suspend fun continueStudying(chunkId: Long) {
+        transitionMutex.withLock {
+            var changed = false
+            val now = elapsedClock()
+            val next = lockStateStore.update { current ->
+                val active = current.phase == SessionPhase.STUDYING ||
+                    current.phase == SessionPhase.ASSESSMENT ||
+                    current.phase == SessionPhase.MINI_RELOCK ||
+                    current.phase == SessionPhase.MASTERED_LOCKED
+                if (!active) return@update current
+                changed = true
+                current.copy(
+                    phase = SessionPhase.STUDYING,
+                    activeChunkId = chunkId,
+                    relockMissedItemIds = emptyList(),
+                    relockEndElapsedMs = 0L,
+                    sessionStartedAtElapsedMs = now,
+                ).withMasteredOutcomeCleared()
+            }
+            if (changed) syncService(next)
+        }
+    }
+
+    /**
      * Timed lock (Time Out or Deep Focus) reached 00:00 in any active phase: release the lock
      * and end the session. An active Deep Focus session cannot be ended before this point.
      */

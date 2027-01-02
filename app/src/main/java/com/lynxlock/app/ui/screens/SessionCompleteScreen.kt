@@ -49,6 +49,7 @@ import com.lynxlock.app.ui.theme.WarmIvory
 fun SessionCompleteScreen(
     state: MainUiState,
     onNextChunk: () -> Unit,
+    onContinueLearning: () -> Unit,
     onBackToHome: () -> Unit,
 ) {
     val session = state.session
@@ -169,25 +170,36 @@ fun SessionCompleteScreen(
         }
         Spacer(Modifier.weight(1f))
 
-        if (outcome.nextChunkId != null) {
+        if (stillLocked) {
+            // Deep Focus timer still running: keep the lock, but never trap the user on the timer.
             LynxPrimaryButton(
-                text = "Next Chunk",
-                onClick = onNextChunk,
-                enabled = !stillLocked,
+                text = if (outcome.nextChunkId != null) "Continue Learning" else "Review This Chunk",
+                onClick = onContinueLearning,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
             LynxSecondaryButton(
                 text = "Back to Home",
                 onClick = onBackToHome,
-                enabled = !stillLocked,
+                enabled = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (outcome.nextChunkId != null) {
+            LynxPrimaryButton(
+                text = "Next Chunk",
+                onClick = onNextChunk,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            LynxSecondaryButton(
+                text = "Back to Home",
+                onClick = onBackToHome,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
             LynxPrimaryButton(
                 text = "Back to Home",
                 onClick = onBackToHome,
-                enabled = !stillLocked,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

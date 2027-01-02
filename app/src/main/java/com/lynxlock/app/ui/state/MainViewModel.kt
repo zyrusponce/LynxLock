@@ -574,6 +574,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Deep Focus only: moves to the next chunk (or re-studies this chunk on the last one)
+     * while the lock timer keeps running. The user is never stuck on the timer screen.
+     */
+    fun continueLearning(): Boolean {
+        val state = _uiState.value
+        val session = state.session ?: return false
+        val outcome = session.outcome ?: return false
+        val reviewer = state.reviewerById(outcome.reviewerId) ?: return false
+        val nextChunk = reviewer.chunks.getOrNull(session.chunkIndex + 1) ?: session.chunk
+        val chunkId = nextChunk.id.toLongOrNull() ?: return false
+        val now = SystemClock.elapsedRealtime()
+        update {
+            it.copy(
+                session = session.copy(
+                    chunkId = nextChunk.id,
+                    chunkIndex = nextChunk.index,
+                    chunk = nextChunk,
+                    attempt = null,
+                    relockEndsAtElapsed = null,
+                    relockMissedItemIds = emptyList(),
+                    firstAttemptCorrect = null,
+                    firstAttemptTotal = null,
+                    retestCorrect = 0,
+                    retestTotal = 0,
+                    attemptCounter = 0,
+                    outcome = null,
+                    startedAtElapsed = now,
+                )
+            )
+        }
+        viewModelScope.launch { container.sessionEngine.continueStudying(chunkId) }
+        return true
+    }
+
     /** Selects the next chunk of the just-completed reviewer and clears the session. */
     fun prepareNextChunk(): Boolean {
         val state = _uiState.value

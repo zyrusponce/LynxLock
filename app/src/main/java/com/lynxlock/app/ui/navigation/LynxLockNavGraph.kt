@@ -229,6 +229,13 @@ fun LynxLockNavGraph(
                         }
                     }
                 },
+                onContinueLearning = {
+                    if (viewModel.continueLearning()) {
+                        navController.navigate(LynxRoutes.STUDY) {
+                            popUpTo(LynxRoutes.HOME) { inclusive = false }
+                        }
+                    }
+                },
                 onBackToHome = {
                     if (viewModel.endSession()) {
                         navController.popBackStack(LynxRoutes.HOME, inclusive = false)
