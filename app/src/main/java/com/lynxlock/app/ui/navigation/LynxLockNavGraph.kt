@@ -144,6 +144,23 @@ fun LynxLockNavGraph(
                 onSelectLockMinutes = viewModel::selectLockMinutes,
                 onToggleApp = viewModel::toggleDraftBlockedApp,
                 onSetAppsBlocked = viewModel::setDraftBlockedApps,
+                onOpenAccessibilitySettings = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }.onFailure {
+                        notify("Could not open Android accessibility settings.")
+                    }
+                },
+                onOpenNotificationSettings = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        )
+                    }.onFailure {
+                        notify("Could not open Android notification settings.")
+                    }
+                },
                 onStart = viewModel::startSession,
                 onStarted = { navController.navigate(LynxRoutes.STUDY) },
                 notify = notify,

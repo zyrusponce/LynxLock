@@ -14,6 +14,7 @@ data class MainUiState(
     val disclosureAccepted: Boolean = false,
     val accessibilityConsent: Boolean = false,
     val accessibilityServiceEnabled: Boolean = false,
+    val notificationsEnabled: Boolean = false,
     val reviewers: List<Reviewer> = emptyList(),
     val installedApps: List<BlockableApp> = emptyList(),
     val safetyApps: List<BlockableApp> = emptyList(),

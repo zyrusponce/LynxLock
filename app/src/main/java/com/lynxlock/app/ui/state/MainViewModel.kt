@@ -3,6 +3,7 @@ package com.lynxlock.app.ui.state
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lynxlock.app.LynxLockApplication
@@ -71,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     disclosureAccepted = persisted.disclosureAccepted,
                     accessibilityConsent = persisted.disclosureAccepted,
                     accessibilityServiceEnabled = LynxLockAccessibilityService.isServiceEnabled(getApplication()),
+                    notificationsEnabled = notificationsEnabled(),
                     emergencyPassesLeft = emergencyPassesLeftFor(persisted),
                 )
             }
@@ -117,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    private fun notificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(getApplication()).areNotificationsEnabled()
 
     private fun emergencyPassesLeftFor(state: PersistedLockState): Int =
         if (container.emergencyPassPolicy.isQuotaAvailable(
@@ -787,6 +792,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update {
             it.copy(
                 accessibilityServiceEnabled = LynxLockAccessibilityService.isServiceEnabled(getApplication()),
+                notificationsEnabled = notificationsEnabled(),
                 emergencyPassesLeft = emergencyPassesLeftFor(persisted),
             )
         }

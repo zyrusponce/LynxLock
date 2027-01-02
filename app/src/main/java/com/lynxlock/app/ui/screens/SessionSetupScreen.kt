@@ -3,6 +3,7 @@ package com.lynxlock.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
@@ -59,7 +61,80 @@ import com.lynxlock.app.ui.theme.FocusAmber
 import com.lynxlock.app.ui.theme.GraphiteSlate
 import com.lynxlock.app.ui.theme.LynxText
 import com.lynxlock.app.ui.theme.ObsidianBlack
+import com.lynxlock.app.ui.theme.SignalCrimson
+import com.lynxlock.app.ui.theme.SignalGreen
 import com.lynxlock.app.ui.theme.TextSecondary
+
+@Composable
+private fun LockHealthCard(
+    accessibilityEnabled: Boolean,
+    notificationsEnabled: Boolean,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+) {
+    val hasProblem = !accessibilityEnabled || !notificationsEnabled
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(GraphiteSlate)
+            .border(1.dp, if (hasProblem) SignalCrimson else BorderSubtle, CardShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(text = "LOCK HEALTH CHECK", style = LynxText.overline)
+        Spacer(Modifier.height(8.dp))
+        HealthRow(
+            label = "Accessibility service",
+            ready = accessibilityEnabled,
+            readyText = "On",
+            offText = "Off",
+            onFix = onOpenAccessibilitySettings,
+        )
+        Spacer(Modifier.height(4.dp))
+        HealthRow(
+            label = "Notifications",
+            ready = notificationsEnabled,
+            readyText = "Allowed",
+            offText = "Not allowed",
+            onFix = onOpenNotificationSettings,
+        )
+    }
+}
+
+private fun lockHealthWarnings(
+    accessibilityEnabled: Boolean,
+    notificationsEnabled: Boolean,
+): List<String> = buildList {
+    if (!accessibilityEnabled) add("Accessibility is off. Apps will not be blocked.")
+    if (!notificationsEnabled) add("Notifications are not allowed. The lock timer notice stays hidden.")
+}
+
+@Composable
+private fun HealthRow(
+    label: String,
+    ready: Boolean,
+    readyText: String,
+    offText: String,
+    onFix: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (ready) SignalGreen else SignalCrimson),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, style = LynxText.meta, modifier = Modifier.weight(1f))
+        if (ready) {
+            Text(text = readyText, style = LynxText.meta, color = SignalGreen)
+        } else {
+            Text(text = offText, style = LynxText.meta, color = SignalCrimson)
+            Spacer(Modifier.width(4.dp))
+            LynxTextButton(text = "Fix", color = FocusAmber, onClick = onFix)
+        }
+    }
+}
 
 private val BlocklistRowShape = RoundedCornerShape(14.dp)
 
@@ -79,6 +154,8 @@ fun SessionSetupScreen(
     onSelectLockMinutes: (Int) -> Unit,
     onToggleApp: (String) -> Unit,
     onSetAppsBlocked: (Set<String>, Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onStart: () -> Boolean,
     onStarted: () -> Unit,
     notify: (String) -> Unit,
@@ -149,6 +226,17 @@ fun SessionSetupScreen(
                         style = LynxText.meta,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (draft.mode != StrictnessMode.NORMAL) {
+                item(key = "health-check") {
+                    LockHealthCard(
+                        accessibilityEnabled = state.accessibilityServiceEnabled,
+                        notificationsEnabled = state.notificationsEnabled,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onOpenNotificationSettings = onOpenNotificationSettings,
                     )
                 }
             }
@@ -348,6 +436,19 @@ fun SessionSetupScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp),
         ) {
+            if (draft.mode != StrictnessMode.NORMAL) {
+                lockHealthWarnings(
+                    state.accessibilityServiceEnabled,
+                    state.notificationsEnabled,
+                ).forEach { message ->
+                    Text(
+                        text = message,
+                        style = LynxText.meta,
+                        color = SignalCrimson,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
             val summary = buildString {
                 append(draft.mode.title)
                 if (draft.mode != StrictnessMode.NORMAL) append(" · ${formatLockDuration(draft.lockMinutes)}")
