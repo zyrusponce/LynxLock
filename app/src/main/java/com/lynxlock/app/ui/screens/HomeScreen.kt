@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +73,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onNewLockIn: () -> Unit,
     onChunkClick: (reviewerId: String, chunkIndex: Int) -> Unit,
+    onEditReviewer: (reviewerId: String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -167,7 +169,12 @@ fun HomeScreen(
                 }
             }
             items(state.reviewers, key = { it.id }) { reviewer ->
-                ReviewerCard(reviewer = reviewer, onChunkClick = onChunkClick)
+                ReviewerCard(
+                    reviewer = reviewer,
+                    editingEnabled = state.session == null,
+                    onChunkClick = onChunkClick,
+                    onEdit = { onEditReviewer(reviewer.id) },
+                )
             }
         }
 
@@ -318,7 +325,9 @@ private fun StatTile(
 @Composable
 private fun ReviewerCard(
     reviewer: Reviewer,
+    editingEnabled: Boolean,
     onChunkClick: (reviewerId: String, chunkIndex: Int) -> Unit,
+    onEdit: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -328,13 +337,24 @@ private fun ReviewerCard(
             .border(1.dp, BorderSubtle, CardShape)
             .padding(16.dp),
     ) {
-        Text(text = reviewer.title, style = LynxText.title)
-        Spacer(Modifier.height(4.dp))
-        val chunkLabel = if (reviewer.chunks.size == 1) "1 chunk" else "${reviewer.chunks.size} chunks"
-        Text(
-            text = "${reviewer.itemCount} terms · $chunkLabel · ${reviewer.masteredChunkCount} mastered",
-            style = LynxText.meta,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(text = reviewer.title, style = LynxText.title)
+                Spacer(Modifier.height(4.dp))
+                val chunkLabel = if (reviewer.chunks.size == 1) "1 chunk" else "${reviewer.chunks.size} chunks"
+                Text(
+                    text = "${reviewer.itemCount} terms · $chunkLabel · ${reviewer.masteredChunkCount} mastered",
+                    style = LynxText.meta,
+                )
+            }
+            if (editingEnabled) {
+                LynxIconButton(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = "Edit ${reviewer.title}",
+                    onClick = onEdit,
+                )
+            }
+        }
         Spacer(Modifier.height(10.dp))
         val progress = reviewer.masteredChunkCount.toFloat() / reviewer.chunks.size.coerceAtLeast(1)
         Box(

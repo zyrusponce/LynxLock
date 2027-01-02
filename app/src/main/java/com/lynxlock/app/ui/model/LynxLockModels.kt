@@ -76,6 +76,13 @@ data class StudyItem(
     val definition: String,
 )
 
+/** One card as edited in the saved-reviewer editor. */
+data class CardEdit(
+    val itemId: String,
+    val term: String,
+    val definition: String,
+)
+
 data class Chunk(
     val id: String,
     val index: Int,

@@ -70,6 +70,21 @@ abstract class ReviewerDao {
     @Update
     abstract suspend fun updateReviewer(reviewer: ReviewerEntity)
 
+    @Query("UPDATE reviewers SET title = :title, updatedAt = :updatedAt WHERE id = :reviewerId")
+    abstract suspend fun renameReviewer(reviewerId: Long, title: String, updatedAt: Long)
+
+    @Query("DELETE FROM reviewers WHERE id = :reviewerId")
+    abstract suspend fun deleteReviewer(reviewerId: Long)
+
+    @Query(
+        "UPDATE recall_items SET prompt = :prompt, exactAnswer = :exactAnswer, " +
+            "alternateAnswersJson = '[]' WHERE id = :itemId"
+    )
+    abstract suspend fun updateRecallItem(itemId: Long, prompt: String, exactAnswer: String)
+
+    @Query("UPDATE reviewer_chunks SET masteredAt = NULL WHERE id = :chunkId")
+    abstract suspend fun clearMastered(chunkId: Long)
+
     @Query(
         "UPDATE reviewer_chunks SET studyCount = studyCount + 1, lastScorePercent = :scorePercent " +
             "WHERE id = :chunkId"

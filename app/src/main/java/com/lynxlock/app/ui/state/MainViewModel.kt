@@ -24,6 +24,7 @@ import com.lynxlock.app.domain.engine.restoredOutcome
 import com.lynxlock.app.service.LynxLockAccessibilityService
 import com.lynxlock.app.ui.model.AnswerOutcome
 import com.lynxlock.app.ui.model.AssessmentAttempt
+import com.lynxlock.app.ui.model.CardEdit
 import com.lynxlock.app.ui.model.Reviewer
 import com.lynxlock.app.ui.model.SessionOutcome
 import com.lynxlock.app.ui.model.SetupDraft
@@ -759,6 +760,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (error: Exception) {
             "Could not save the imported reviewers on this device."
         }
+    }
+
+    /** Saves editor changes. Returns false while a lock-in is active or the input is invalid. */
+    fun updateReviewer(
+        reviewerId: String,
+        title: String,
+        cards: List<CardEdit>,
+        unmasterChunkIds: Set<String>,
+    ): Boolean {
+        val id = reviewerId.toLongOrNull() ?: return false
+        if (_uiState.value.session != null) return false
+        return runBlocking(Dispatchers.IO) {
+            container.reviewerRepository.updateReviewer(
+                reviewerId = id,
+                title = title,
+                cards = cards,
+                unmasterChunkIds = unmasterChunkIds.mapNotNull { it.toLongOrNull() }.toSet(),
+            )
+        }
+    }
+
+    /** Deletes a saved reviewer. Returns false while a lock-in is active or on failure. */
+    fun deleteReviewer(reviewerId: String): Boolean {
+        val id = reviewerId.toLongOrNull() ?: return false
+        if (_uiState.value.session != null) return false
+        val deleted = runBlocking(Dispatchers.IO) {
+            container.reviewerRepository.deleteReviewer(id)
+        }
+        if (deleted) {
+            update { state ->
+                state.copy(
+                    reviewers = state.reviewers.filterNot { it.id == reviewerId },
+                    setup = if (state.setup.reviewerId == reviewerId) SetupDraft() else state.setup,
+                )
+            }
+        }
+        return deleted
     }
 
     fun toggleDefaultBlockedApp(appId: String) {

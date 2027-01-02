@@ -19,6 +19,7 @@ import com.lynxlock.app.ui.screens.HomeScreen
 import com.lynxlock.app.ui.screens.ImportReviewerScreen
 import com.lynxlock.app.ui.screens.InterceptOverlayScreen
 import com.lynxlock.app.ui.screens.MiniRelockScreen
+import com.lynxlock.app.ui.screens.ReviewerEditorScreen
 import com.lynxlock.app.ui.screens.SessionCompleteScreen
 import com.lynxlock.app.ui.screens.SessionSetupScreen
 import com.lynxlock.app.ui.screens.SettingsShareScreen
@@ -30,6 +31,7 @@ object LynxRoutes {
     const val HOME = "home"
     const val IMPORT = "import"
     const val SETTINGS = "settings"
+    const val REVIEWER_EDIT = "reviewer/{reviewerId}"
     const val SETUP = "setup/{reviewerId}/{chunkIndex}"
     const val STUDY = "study"
     const val ASSESSMENT = "assessment"
@@ -38,6 +40,8 @@ object LynxRoutes {
     const val COMPLETE = "complete"
 
     fun setup(reviewerId: String, chunkIndex: Int): String = "setup/$reviewerId/$chunkIndex"
+
+    fun reviewerEdit(reviewerId: String): String = "reviewer/$reviewerId"
 }
 
 private const val ARG_REVIEWER_ID = "reviewerId"
@@ -96,6 +100,9 @@ fun LynxLockNavGraph(
                 onChunkClick = { reviewerId, chunkIndex ->
                     navController.navigate(LynxRoutes.setup(reviewerId, chunkIndex))
                 },
+                onEditReviewer = { reviewerId ->
+                    navController.navigate(LynxRoutes.reviewerEdit(reviewerId))
+                },
             )
         }
 
@@ -121,6 +128,23 @@ fun LynxLockNavGraph(
                 onCancelImport = viewModel::cancelDocumentImport,
                 onConsumeImportedDocument = viewModel::consumeImportedDocument,
                 onClearImportError = viewModel::clearImportError,
+                notify = notify,
+            )
+        }
+
+        composable(
+            route = LynxRoutes.REVIEWER_EDIT,
+            arguments = listOf(navArgument(ARG_REVIEWER_ID) { type = NavType.StringType }),
+        ) { entry ->
+            val reviewerId = entry.arguments?.getString(ARG_REVIEWER_ID).orEmpty()
+            ReviewerEditorScreen(
+                state = state,
+                reviewerId = reviewerId,
+                onBack = { navController.popBackStack() },
+                onSave = { title, cards, unmasterChunkIds ->
+                    viewModel.updateReviewer(reviewerId, title, cards, unmasterChunkIds)
+                },
+                onDelete = { viewModel.deleteReviewer(reviewerId) },
                 notify = notify,
             )
         }

@@ -13,6 +13,7 @@ import com.lynxlock.app.data.remote.ai.ExtractedDeckDto
 import com.lynxlock.app.data.share.ReviewerShareChunk
 import com.lynxlock.app.data.share.ReviewerShareItem
 import com.lynxlock.app.data.share.ReviewerSharePayload
+import com.lynxlock.app.ui.model.CardEdit
 import com.lynxlock.app.ui.model.Chunk
 import com.lynxlock.app.ui.model.Reviewer
 import com.lynxlock.app.ui.model.StudyItem
@@ -168,6 +169,47 @@ class ReviewerRepository(private val database: LynxLockDatabase) {
             }
             reviewerId
         }
+    }
+
+    /**
+     * Applies editor changes in one transaction. A chunk whose card text changed loses its
+     * mastery, because the passing attempt was made on the old wording.
+     * Returns false when the reviewer is missing or the title is blank.
+     */
+    suspend fun updateReviewer(
+        reviewerId: Long,
+        title: String,
+        cards: List<CardEdit>,
+        unmasterChunkIds: Set<Long>,
+    ): Boolean {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return false
+        return database.withTransaction {
+            val current = dao.getReviewer(reviewerId) ?: return@withTransaction false
+            dao.renameReviewer(reviewerId, cleanTitle, System.currentTimeMillis())
+            val itemsById = current.chunks.flatMap { it.items }.associateBy { it.id }
+            val changedChunkIds = mutableSetOf<Long>()
+            cards.forEach { edit ->
+                val itemId = edit.itemId.toLongOrNull() ?: return@forEach
+                val item = itemsById[itemId] ?: return@forEach
+                val term = edit.term.trim()
+                val definition = edit.definition.trim()
+                if (term.isEmpty() || definition.isEmpty()) return@forEach
+                if (term != item.prompt || definition != item.exactAnswer) {
+                    dao.updateRecallItem(itemId, term, definition)
+                    changedChunkIds += item.chunkId
+                }
+            }
+            (unmasterChunkIds + changedChunkIds).forEach { chunkId -> dao.clearMastered(chunkId) }
+            true
+        }
+    }
+
+    /** Deletes a reviewer with its chunks and cards. Returns false when it does not exist. */
+    suspend fun deleteReviewer(reviewerId: Long): Boolean = database.withTransaction {
+        if (dao.getReviewer(reviewerId) == null) return@withTransaction false
+        dao.deleteReviewer(reviewerId)
+        true
     }
 
     suspend fun recordAttempt(chunkId: Long, scorePercent: Int) {
