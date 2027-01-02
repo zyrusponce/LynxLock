@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,7 +44,6 @@ import com.lynxlock.app.data.ReviewerParser
 import com.lynxlock.app.data.importer.DocumentImportRules
 import com.lynxlock.app.data.importer.ImportProgress
 import com.lynxlock.app.data.remote.ai.AI_MAX_RAW_TEXT_CHARS
-import com.lynxlock.app.data.remote.ai.AI_MIN_RAW_TEXT_CHARS
 import com.lynxlock.app.data.remote.ai.cardCount
 import com.lynxlock.app.data.remote.ai.toEditableText
 import com.lynxlock.app.ui.components.LynxChoiceChip
@@ -69,7 +66,6 @@ import com.lynxlock.app.ui.theme.LynxText
 import com.lynxlock.app.ui.theme.ObsidianBlack
 import com.lynxlock.app.ui.theme.TextSecondary
 import com.lynxlock.app.ui.theme.WarmIvory
-import kotlinx.coroutines.delay
 import java.util.Locale
 
 private const val PREVIEW_ID = "__preview__"
@@ -107,15 +103,6 @@ fun ImportReviewerScreen(
     var rawText by rememberSaveable { mutableStateOf("") }
     var chunkSize by rememberSaveable { mutableIntStateOf(7) }
     var previewTab by rememberSaveable { mutableIntStateOf(0) }
-    // Text that came from an AI result. Edits on it never trigger another AI run.
-    var aiOutputText by rememberSaveable { mutableStateOf("") }
-    var aiFailedText by rememberSaveable { mutableStateOf("") }
-    var autoAiPending by rememberSaveable { mutableStateOf(false) }
-
-    fun canUseAi(text: String): Boolean {
-        val length = text.trim().length
-        return length in AI_MIN_RAW_TEXT_CHARS..AI_MAX_RAW_TEXT_CHARS
-    }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportFile(uri)
@@ -126,9 +113,6 @@ fun ImportReviewerScreen(
         if (importedDocument != null) {
             rawText = importedDocument.text
             if (title.isBlank()) title = importedDocument.suggestedTitle
-            aiOutputText = ""
-            aiFailedText = ""
-            autoAiPending = canUseAi(importedDocument.text)
             val pages = if (importedDocument.pageCount == 1) "1 page" else "${importedDocument.pageCount} pages"
             notify(
                 if (importedDocument.usedOcr) {
@@ -150,12 +134,8 @@ fun ImportReviewerScreen(
     val aiExtractedDeck = state.aiExtractedDeck
     LaunchedEffect(aiExtractedDeck) {
         if (aiExtractedDeck != null) {
-            val deckText = aiExtractedDeck.toEditableText()
-            if (title.isBlank()) title = aiExtractedDeck.title.trim()
-            rawText = deckText
-            aiOutputText = deckText
-            aiFailedText = ""
-            autoAiPending = false
+            title = aiExtractedDeck.title.trim()
+            rawText = aiExtractedDeck.toEditableText()
             previewTab = 0
             val cards = aiExtractedDeck.cardCount
             val chunkCount = aiExtractedDeck.chunks.size
@@ -167,22 +147,8 @@ fun ImportReviewerScreen(
     LaunchedEffect(aiImportError) {
         if (aiImportError != null) {
             notify(aiImportError)
-            aiFailedText = rawText
             onClearAiImportError()
         }
-    }
-    // Builds cards with AI after an import or paste, as soon as the phone is online.
-    LaunchedEffect(autoAiPending, rawText, state.isOnline, importInProgress, state.aiImportInProgress) {
-        if (!autoAiPending) return@LaunchedEffect
-        if (!state.isOnline || importInProgress || state.aiImportInProgress) return@LaunchedEffect
-        if (!canUseAi(rawText) || rawText == aiOutputText) {
-            autoAiPending = false
-            return@LaunchedEffect
-        }
-        delay(350)
-        autoAiPending = false
-        aiFailedText = ""
-        onAiImport(rawText)
     }
 
     val items = remember(rawText) { ReviewerParser.parseItems(rawText, PREVIEW_ID) }
@@ -249,21 +215,41 @@ fun ImportReviewerScreen(
                 )
             }
             Spacer(Modifier.height(12.dp))
+            val tooLongForAi = rawText.trim().length > AI_MAX_RAW_TEXT_CHARS
+            val aiHelper = when {
+                !state.isOnline -> "Internet needed for AI import"
+                rawText.isBlank() -> "Paste or import notes first, then tap AI Import."
+                tooLongForAi -> "Notes are too long for AI import (max 14,000 characters). Shorten them first."
+                else -> "AI builds cards from your notes once. Study stays offline after saving."
+            }
+            LynxSecondaryButton(
+                text = if (state.aiImportInProgress) "Extracting cards with AI…" else "AI Import",
+                onClick = { if (!state.aiImportInProgress) onAiImport(rawText) },
+                enabled = state.isOnline && rawText.isNotBlank() && !tooLongForAi &&
+                    !state.aiImportInProgress && !importInProgress,
+                leadingIcon = Icons.Rounded.AutoAwesome,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = aiHelper,
+                style = LynxText.meta,
+                color = if (!state.isOnline || tooLongForAi) FocusAmber else TextSecondary,
+            )
+            if (state.aiImportInProgress) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                    color = FocusAmber,
+                    trackColor = BorderSubtle,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = rawText,
-                enabled = !state.aiImportInProgress,
-                onValueChange = { next ->
-                    val pasted = next.length - rawText.length >= AI_MIN_RAW_TEXT_CHARS
-                    rawText = next
-                    if (next.isBlank()) {
-                        aiOutputText = ""
-                        autoAiPending = false
-                        aiFailedText = ""
-                    } else if (pasted && next != aiOutputText && canUseAi(next)) {
-                        aiFailedText = ""
-                        autoAiPending = true
-                    }
-                },
+                onValueChange = { rawText = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = {
                     Text(
@@ -291,23 +277,6 @@ fun ImportReviewerScreen(
                 text = helperText,
                 style = LynxText.meta,
                 color = if (rawText.isNotBlank() && items.isEmpty()) FocusAmber else TextSecondary,
-            )
-            Spacer(Modifier.height(8.dp))
-            val tooLongForAi = rawText.trim().length > AI_MAX_RAW_TEXT_CHARS
-            val aiFailed = aiFailedText.isNotBlank() && aiFailedText == rawText
-            AiStatusBlock(
-                rawTextBlank = rawText.isBlank(),
-                isOnline = state.isOnline,
-                inProgress = state.aiImportInProgress,
-                tooLong = tooLongForAi,
-                failed = aiFailed,
-                canRunManual = state.isOnline && !state.aiImportInProgress &&
-                    !importInProgress && !autoAiPending &&
-                    canUseAi(rawText) && rawText != aiOutputText,
-                onRunAi = {
-                    aiFailedText = ""
-                    autoAiPending = true
-                },
             )
 
             Spacer(Modifier.height(22.dp))
@@ -405,63 +374,6 @@ fun ImportReviewerScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-    }
-}
-
-@Composable
-private fun AiStatusBlock(
-    rawTextBlank: Boolean,
-    isOnline: Boolean,
-    inProgress: Boolean,
-    tooLong: Boolean,
-    failed: Boolean,
-    canRunManual: Boolean,
-    onRunAi: () -> Unit,
-) {
-    if (inProgress) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = FocusAmber,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(text = "Building cards with AI…", style = LynxText.meta, color = WarmIvory)
-        }
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp),
-            color = FocusAmber,
-            trackColor = BorderSubtle,
-        )
-        return
-    }
-    val note = when {
-        rawTextBlank -> if (isOnline) {
-            "Paste notes or import a file. AI builds the cards automatically."
-        } else {
-            "Paste notes or import a file. AI needs internet; offline notes stay word-for-word."
-        }
-        tooLong -> "Notes are over 14,000 characters. They stay word-for-word without AI."
-        !isOnline -> "Internet needed for AI import. Your notes stay word-for-word until you go online."
-        failed -> "AI could not build cards. Your notes are unchanged and still work word-for-word."
-        else -> "AI builds cards from your notes automatically. Study stays offline after saving."
-    }
-    val warn = !rawTextBlank && (tooLong || !isOnline || failed)
-    Text(
-        text = note,
-        style = LynxText.meta,
-        color = if (warn) FocusAmber else TextSecondary,
-    )
-    if (canRunManual) {
-        LynxTextButton(
-            text = if (failed) "Try AI again" else "Build cards with AI",
-            color = FocusAmber,
-            onClick = onRunAi,
-        )
     }
 }
 

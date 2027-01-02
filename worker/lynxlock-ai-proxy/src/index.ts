@@ -61,8 +61,6 @@ const DECK_SCHEMA = {
                   type: "array",
                   description: "Exactly three plausible but incorrect answers from the same topic.",
                   items: { type: "string" },
-                  minItems: 3,
-                  maxItems: 3,
                 },
               },
               required: ["term", "definition", "distractors"],
@@ -309,7 +307,7 @@ function sanitizeDeck(value: unknown): Deck | null {
           }
         }
       }
-      if (distractors.length !== 3) continue;
+      if (distractors.length === 0) continue;
       cards.push({ term, definition, distractors });
     }
 
